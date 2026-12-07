@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using WealthFlow.API.Common.Exceptions;
 using WealthFlow.API.Common.Models;
 
@@ -50,21 +52,48 @@ public class ExceptionHandlingMiddleware
                 forbidden.Message,
                 new List<string> { forbidden.Message }
             ),
+            ConflictException conflict => (
+                HttpStatusCode.Conflict,
+                conflict.Message,
+                new List<string> { conflict.Message }
+            ),
+            DbUpdateConcurrencyException => (
+                HttpStatusCode.Conflict,
+                "This record changed while you were working. Reload it before trying again.",
+                new List<string>()
+            ),
+            UnauthorizedException unauthorized => (
+                HttpStatusCode.Unauthorized,
+                unauthorized.Message,
+                new List<string> { unauthorized.Message }
+            ),
+            UnauthorizedAccessException unauthorizedAccess => (
+                HttpStatusCode.Unauthorized,
+                unauthorizedAccess.Message,
+                new List<string> { unauthorizedAccess.Message }
+            ),
             ValidationException validation => (
                 HttpStatusCode.BadRequest,
                 validation.Message,
                 validation.Errors
             ),
-            UnauthorizedAccessException unauthorized => (
-                HttpStatusCode.Unauthorized,
-                unauthorized.Message,
-                new List<string> { unauthorized.Message }
+            PostgresException postgresException => (
+                HttpStatusCode.ServiceUnavailable,
+                "The database is temporarily unavailable.",
+                _environment.IsDevelopment()
+                    ? new List<string> { $"PostgreSQL {postgresException.SqlState}" }
+                    : new List<string> { "Please try again later." }
+            ),
+            NpgsqlException => (
+                HttpStatusCode.ServiceUnavailable,
+                "The database is temporarily unavailable.",
+                new List<string> { "Please try again later." }
             ),
             _ => (
                 HttpStatusCode.InternalServerError,
                 "An unexpected server error occurred.",
                 _environment.IsDevelopment()
-                    ? new List<string> { exception.Message, exception.StackTrace ?? string.Empty }
+                    ? new List<string> { exception.Message }
                     : new List<string> { "An internal error occurred. Please try again later." }
             )
         };

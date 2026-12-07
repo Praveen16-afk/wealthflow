@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using Swashbuckle.AspNetCore.SwaggerGen;
 using Microsoft.OpenApi.Models;
 
 namespace WealthFlow.API.Configuration;
@@ -13,7 +15,7 @@ public static class SwaggerConfiguration
             {
                 Title = "WealthFlow Banking API",
                 Version = "v1",
-                Description = "Core Web API for WealthFlow banking and wealth management platform."
+                Description = "Synthetic banking workflows, role-based sign-in, KYC documents, notifications, and support tickets."
             });
 
             c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
@@ -23,23 +25,10 @@ public static class SwaggerConfiguration
                 Scheme = "Bearer",
                 BearerFormat = "JWT",
                 In = ParameterLocation.Header,
-                Description = "Enter your valid JWT token in the text box below. Example: eyJhbGciOi..."
+                Description = "Use the access token returned by sign-in for an account with the required role."
             });
 
-            c.AddSecurityRequirement(new OpenApiSecurityRequirement
-            {
-                {
-                    new OpenApiSecurityScheme
-                    {
-                        Reference = new OpenApiReference
-                        {
-                            Type = ReferenceType.SecurityScheme,
-                            Id = "Bearer"
-                        }
-                    },
-                    Array.Empty<string>()
-                }
-            });
+            c.OperationFilter<BearerSecurityOperationFilter>();
         });
 
         return services;
@@ -59,5 +48,23 @@ public static class SwaggerConfiguration
         }
 
         return app;
+    }
+
+    public sealed class BearerSecurityOperationFilter : IOperationFilter
+    {
+        public void Apply(OpenApiOperation operation, OperationFilterContext context)
+        {
+            var metadata = context.ApiDescription.ActionDescriptor.EndpointMetadata;
+            if (!metadata.OfType<IAuthorizeData>().Any() || metadata.OfType<IAllowAnonymous>().Any())
+                return;
+
+            operation.Security.Add(new OpenApiSecurityRequirement
+            {
+                [new OpenApiSecurityScheme
+                {
+                    Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
+                }] = Array.Empty<string>()
+            });
+        }
     }
 }

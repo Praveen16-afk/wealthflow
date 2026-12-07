@@ -1,0 +1,253 @@
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using WealthFlow.API.Common.Constants;
+using WealthFlow.API.Common.Exceptions;
+using WealthFlow.API.Common.Models;
+using WealthFlow.API.Data;
+using WealthFlow.API.Data.Entities;
+using WealthFlow.API.Modules.Banking.Enums;
+using WealthFlow.API.Modules.Banking.Services;
+using WealthFlow.API.Modules.Documents.DTOs;
+using WealthFlow.API.Modules.Documents.Enums;
+using WealthFlow.API.Modules.Documents.Services;
+using WealthFlow.API.Modules.Documents.Validators;
+using ValidationException = WealthFlow.API.Common.Exceptions.ValidationException;
+
+namespace WealthFlow.API.Modules.Documents.Services;
+
+public class DocumentService : IDocumentService
+{
+    private readonly ApplicationDbContext _dbContext;
+    private readonly IFileStorageService _fileStorage;
+    private readonly IValidator<UploadDocumentRequest> _uploadValidator;
+    private readonly IValidator<VerifyDocumentRequest> _verifyValidator;
+    private readonly INotificationService _notificationService;
+    private readonly ILogger<DocumentService> _logger;
+
+    public DocumentService(
+        ApplicationDbContext dbContext,
+        IFileStorageService fileStorage,
+        IValidator<UploadDocumentRequest> uploadValidator,
+        IValidator<VerifyDocumentRequest> verifyValidator,
+        INotificationService notificationService,
+        ILogger<DocumentService> logger)
+    {
+        _dbContext = dbContext;
+        _fileStorage = fileStorage;
+        _uploadValidator = uploadValidator;
+        _verifyValidator = verifyValidator;
+        _notificationService = notificationService;
+        _logger = logger;
+    }
+
+    public async Task<DocumentDto> UploadDocumentAsync(Guid userId, UploadDocumentRequest request, CancellationToken cancellationToken = default)
+    {
+        var validationResult = await _uploadValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            var errors = validationResult.Errors.Select(e => e.ErrorMessage).ToList();
+            throw new ValidationException("Validation failed.", errors);
+        }
+
+        var profile = await _dbContext.CustomerProfiles.FirstOrDefaultAsync(c => c.UserId == userId, cancellationToken);
+        if (profile == null)
+        {
+            throw new NotFoundException("Customer profile not found.");
+        }
+
+        var application = await _dbContext.Applications
+            .FirstOrDefaultAsync(a => a.Id == request.ApplicationId && a.CustomerProfileId == profile.Id, cancellationToken);
+
+        if (application == null)
+        {
+            throw new NotFoundException("Application not found or you don't have permission to upload documents to it.");
+        }
+
+        if (application.Status != ApplicationStatus.Draft)
+        {
+            throw new ValidationException("Documents can only be uploaded before an application is submitted.");
+        }
+
+        // Generate safe storage key
+        var documentId = Guid.NewGuid();
+        var safeFileName = SanitizeFileName(request.File.FileName);
+        var storageKey = $"{profile.Id}/{application.Id}/{documentId}_{safeFileName}";
+
+        // Upload to storage
+        using var fileStream = request.File.OpenReadStream();
+        await _fileStorage.UploadAsync(fileStream, safeFileName, request.File.ContentType, storageKey, cancellationToken);
+
+        // Create document record
+        var document = new Document
+        {
+            Id = documentId,
+            CustomerProfileId = profile.Id,
+            ApplicationId = application.Id,
+            DocumentType = request.DocumentType,
+            FileName = safeFileName,
+            StorageKey = storageKey,
+            ContentType = request.File.ContentType,
+            FileSizeBytes = request.File.Length,
+            VerificationStatus = DocumentVerificationStatus.Pending,
+            UploadedAt = DateTime.UtcNow
+        };
+
+        // Check the draft status again during the same database write as the document insert.
+        application.UpdatedAt = DateTime.UtcNow;
+        _dbContext.Documents.Add(document);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await _fileStorage.DeleteAsync(storageKey, CancellationToken.None);
+            throw;
+        }
+
+        _logger.LogInformation("Document {DocumentId} uploaded for application {ApplicationId} by user {UserId}", documentId, application.Id, userId);
+
+        return MapToDocumentDto(document);
+    }
+
+    public async Task<PagedResult<DocumentDto>> GetDocumentsAsync(Guid userId, Guid applicationId, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    {
+        if (pageNumber < 1) pageNumber = 1;
+        if (pageSize < 1) pageSize = 20;
+        if (pageSize > 100) pageSize = 100;
+
+        var profile = await _dbContext.CustomerProfiles.FirstOrDefaultAsync(c => c.UserId == userId, cancellationToken);
+        if (profile == null)
+        {
+            throw new NotFoundException("Customer profile not found.");
+        }
+
+        var application = await _dbContext.Applications
+            .FirstOrDefaultAsync(a => a.Id == applicationId && a.CustomerProfileId == profile.Id, cancellationToken);
+
+        if (application == null)
+        {
+            throw new NotFoundException("Application not found.");
+        }
+
+        var query = _dbContext.Documents
+            .Where(d => d.ApplicationId == applicationId)
+            .OrderByDescending(d => d.UploadedAt);
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var items = await query
+            .Skip((pageNumber - 1) * pageSize)
+            .Take(pageSize)
+            .Select(d => MapToDocumentDto(d))
+            .ToListAsync(cancellationToken);
+
+        return new PagedResult<DocumentDto>
+        {
+            Items = items,
+            PageNumber = pageNumber,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
+    }
+
+    public async Task<DocumentDownloadDto> DownloadDocumentAsync(
+        Guid userId, Guid applicationId, Guid documentId, bool isAdmin, CancellationToken cancellationToken = default)
+    {
+        var document = await _dbContext.Documents.FirstOrDefaultAsync(
+            d => d.Id == documentId && d.ApplicationId == applicationId &&
+                (isAdmin || d.CustomerProfile.UserId == userId),
+            cancellationToken);
+        if (document == null)
+        {
+            throw new NotFoundException("Document not found.");
+        }
+
+        var stream = await _fileStorage.DownloadAsync(document.StorageKey, cancellationToken);
+
+        return new DocumentDownloadDto(
+            document.FileName,
+            document.ContentType,
+            stream
+        );
+    }
+
+    public async Task<DocumentDto> VerifyDocumentAsync(Guid adminUserId, Guid documentId, VerifyDocumentRequest request, CancellationToken cancellationToken = default)
+    {
+        var validationResult = await _verifyValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            var errors = validationResult.Errors.Select(e => e.ErrorMessage).ToList();
+            throw new ValidationException("Validation failed.", errors);
+        }
+
+        var document = await _dbContext.Documents
+            .Include(d => d.Application)
+                .ThenInclude(a => a.CustomerProfile)
+                    .ThenInclude(c => c.User)
+            .FirstOrDefaultAsync(d => d.Id == documentId, cancellationToken);
+
+        if (document == null)
+        {
+            throw new NotFoundException("Document not found.");
+        }
+
+        document.VerificationStatus = request.VerificationStatus;
+        document.VerificationRemarks = request.Remarks;
+        document.VerifiedByUserId = adminUserId;
+        document.VerifiedAt = DateTime.UtcNow;
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        // Create notification for customer
+        var notificationTitle = request.VerificationStatus == DocumentVerificationStatus.Verified
+            ? "Document Verified"
+            : "Document Rejected";
+
+        var notificationMessage = request.VerificationStatus == DocumentVerificationStatus.Verified
+            ? $"Your {document.DocumentType.ToDisplayString()} has been verified."
+            : $"Your {document.DocumentType.ToDisplayString()} was rejected. Reason: {request.Remarks}";
+
+        var notificationType = request.VerificationStatus == DocumentVerificationStatus.Verified
+            ? "DocumentVerified"
+            : "DocumentRejected";
+
+        await _notificationService.CreateNotificationAsync(
+            document.CustomerProfile.UserId,
+            notificationTitle,
+            notificationMessage,
+            notificationType,
+            document.Id,
+            "Document",
+            cancellationToken
+        );
+
+        _logger.LogInformation("Document {DocumentId} {Status} by admin {AdminUserId}", documentId, request.VerificationStatus, adminUserId);
+
+        return MapToDocumentDto(document);
+    }
+
+    private static DocumentDto MapToDocumentDto(Document document)
+    {
+        return new DocumentDto(
+            document.Id,
+            document.ApplicationId,
+            document.DocumentType,
+            document.DocumentType.ToDisplayString(),
+            document.FileName,
+            document.ContentType,
+            document.FileSizeBytes,
+            document.VerificationStatus,
+            document.VerificationStatus.ToDisplayString(),
+            document.VerificationRemarks,
+            document.UploadedAt,
+            document.VerifiedAt
+        );
+    }
+
+    private static string SanitizeFileName(string fileName)
+    {
+        var invalidChars = Path.GetInvalidFileNameChars();
+        var sanitized = new string(fileName.Select(c => invalidChars.Contains(c) ? '_' : c).ToArray());
+        return sanitized.Length > 200 ? sanitized[..200] : sanitized;
+    }
+}

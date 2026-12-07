@@ -1,0 +1,8 @@
+{
+  "GeneralSupport": "Ask for a brief description of the issue without requesting credentials or identity documents. If no verified procedure applies, hand the ticket to a support agent for manual review.",
+  "AccountIssues": "Refer the customer to the signed-in profile or official support channel. Never request credentials, one-time codes, or account identifiers in the ticket.",
+  "KYCIssues": "KYC files may be uploaded from an application draft. Submitted applications are read-only for the customer. For a submitted application's document request, refer the case to the reviewing admin. Never request a file in a support ticket.",
+  "ApplicationIssues": "Guide the customer to My Applications to view status and status history. Submitted applications are read-only. Ask the reviewing admin to investigate an unresolved status; do not predict or promise a decision.",
+  "PaymentIssues": "Record the general issue and refer it for manual review. Do not request card or account numbers or promise a refund or transfer.",
+  "InvestmentQueries": "Direct the customer to the demonstration product catalog. Escalate requests for personalized help and avoid recommendations, rate claims, or guarantees."
+}

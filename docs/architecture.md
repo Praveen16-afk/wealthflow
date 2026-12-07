@@ -123,7 +123,7 @@ sequenceDiagram
 | **PostgreSQL hosting** | Neon free tier (or Supabase free tier) | Neon: 0.5 GB storage, 1 project, auto-suspend after 5 min inactivity. Supabase: 500 MB, 2 projects | Yes (email signup) | Local PostgreSQL for development |
 | **Backend hosting** | Render free tier (or Railway trial credits) | Render: 750 hours/month, spins down after 15 min inactivity, ~50s cold start. Railway: \$5 trial credit | Yes (GitHub OAuth) | Run locally with `dotnet run` |
 | **Frontend hosting** | Vercel free tier (or Netlify free) | Vercel: 100 GB bandwidth/month, 1 build at a time. Netlify: 100 GB bandwidth, 300 build min/month | Yes (GitHub OAuth) | Serve `dist/` from any static host or locally |
-| **Google Gemini API** | Google AI Studio free tier | Rate limits vary by model (e.g., 15 RPM, 1M TPM for Gemini 1.5 Flash); subject to change; no guaranteed SLA | Yes (Google account) | AI panel shows "AI unavailable" message; manual ticket handling continues |
+| **Google Gemini API** | Google AI Studio free tier | Rate limits vary by model and project; no guaranteed SLA | Yes (Google account) | AI panel shows "AI unavailable" message; manual ticket handling continues |
 | **AWS S3** | AWS Free Tier (12-month new account) or existing credits | 5 GB storage, 20K GET, 2K PUT requests/month for 12 months; requires credit card on file | Yes (AWS account with payment method) | Use `LocalFileStorageService` — files stored on server filesystem |
 | **GitHub** | Free tier | Unlimited public/private repos, 500 MB packages, 2000 CI minutes/month | Yes (email signup) | — (required for version control) |
 
@@ -321,7 +321,7 @@ stateDiagram-v2
     Draft --> Submitted : Customer submits
     Submitted --> UnderReview : Admin picks up
     UnderReview --> DocumentsRequested : Admin requests more docs
-    DocumentsRequested --> UnderReview : Customer uploads docs
+    DocumentsRequested --> UnderReview : Admin resumes review
     UnderReview --> Approved : Admin approves
     UnderReview --> Rejected : Admin rejects
     Approved --> [*]
@@ -335,7 +335,7 @@ stateDiagram-v2
 | Draft | Submitted | Customer | Customer owns the application; application has required fields populated | Record: Draft → Submitted, actor = customer, timestamp |
 | Submitted | UnderReview | Admin | — | Record: Submitted → UnderReview, actor = admin, timestamp |
 | UnderReview | DocumentsRequested | Admin | Remarks are required (must explain what documents are needed) | Record: UnderReview → DocumentsRequested, actor = admin, timestamp, remarks |
-| DocumentsRequested | UnderReview | Customer | Customer owns the application; at least one new document has been uploaded since the status changed to DocumentsRequested | Record: DocumentsRequested → UnderReview, actor = customer, timestamp |
+| DocumentsRequested | UnderReview | Admin | Admin resumes review after handling the request | Record: DocumentsRequested → UnderReview, actor = admin, timestamp |
 | UnderReview | Approved | Admin | — | Record: UnderReview → Approved, actor = admin, timestamp, optional remarks |
 | UnderReview | Rejected | Admin | Remarks are required (must explain the rejection reason) | Record: UnderReview → Rejected, actor = admin, timestamp, remarks |
 
@@ -426,12 +426,12 @@ In-app notifications for status changes, document requests, ticket updates. Not 
 
 ### Ownership Enforcement
 - **Applications**: Customers can only create, view, update, and submit their own applications. The service layer filters by `CustomerProfileId` derived from the authenticated user's JWT claims. Admin endpoints use separate routes (`/api/admin/applications`).
-- **Documents**: Customers can only upload documents to their own applications, and only download their own documents. Ownership is verified against the authenticated user before every upload, list, and download operation.
+- **Documents**: Customers can upload documents to their own drafts and download their own documents. Ownership is verified against the authenticated user before every upload, list, and download operation.
 - **Support tickets**: Customers can only create, view, and message on their own tickets. Support agents can view and respond to all tickets. Admin can view all tickets.
 - **Notifications**: Users can only read and mark-read their own notifications.
 
 ### Secrets Management
-- Database connection strings, JWT signing keys, Gemini API keys, and AWS credentials are stored in environment variables or `appsettings.Development.json` (which is `.gitignore`d).
+- Database connection strings, JWT signing keys, Gemini API keys, and AWS credentials are stored in environment variables or .NET user secrets for local development.
 - `appsettings.json` contains only non-sensitive defaults and structure.
 - No secrets in frontend code. The frontend communicates only with the backend API; it never calls Gemini or S3 directly.
 - `.env.example` documents required variables without values.
@@ -451,7 +451,7 @@ In-app notifications for status changes, document requests, ticket updates. Not 
 | Method | Endpoint | Auth | Roles | Description |
 |---|---|---|---|---|
 | POST | `/api/auth/register` | No | — | Register new customer (always assigns Customer role server-side) |
-| POST | `/api/auth/login` | No | — | Login, returns JWT |
+| POST | `/api/auth/login` | No | — | Verifies password and selected role before issuing a JWT. Admin and SupportAgent accounts must have a verified email. |
 | POST | `/api/auth/refresh` | Yes | Any | Refresh expired token |
 | GET | `/api/auth/me` | Yes | Any | Get current user info and role |
 
@@ -483,7 +483,7 @@ Products are seeded at startup and browsed by customers. Admin CRUD for products
 | GET | `/api/applications/{id}` | Yes | Customer | Get own application details (ownership enforced) |
 | PUT | `/api/applications/{id}` | Yes | Customer | Update draft application (ownership enforced, Draft status only) |
 | POST | `/api/applications/{id}/submit` | Yes | Customer | Submit application: Draft → Submitted (ownership enforced) |
-| POST | `/api/applications/{id}/resubmit` | Yes | Customer | Resubmit after uploading docs: DocumentsRequested → UnderReview (ownership enforced, requires new document uploaded) |
+| POST | `/api/applications/{id}/resubmit` | Yes | Customer | Legacy route. Customer-owned submitted applications return HTTP 400 and remain read-only |
 | GET | `/api/applications/{id}/history` | Yes | Customer (own), Admin | Get status change history |
 | GET | `/api/admin/applications` | Yes | Admin | List all applications (filtered by status, paginated) |
 | GET | `/api/admin/applications/{id}` | Yes | Admin | View any application with customer profile and documents |
@@ -512,7 +512,7 @@ Ticket lifecycle is kept simple for the assessment: Open → InProgress → Reso
 
 ### AI Support Assistant
 
-All responses are drafts/recommendations for the support agent. The AI never takes autonomous action. If the Gemini API is unavailable, endpoints return a structured error; manual ticket handling is unaffected.
+All responses are drafts/recommendations for the support agent. The AI never takes autonomous action. The ticket analysis endpoint returns a labeled fallback if Gemini is unavailable. Manual ticket handling remains available.
 
 | Method | Endpoint | Auth | Roles | Description |
 |---|---|---|---|---|
@@ -822,7 +822,7 @@ wealthflow-client/
 | | Customer cannot approve or reject applications (role check in service) |
 | | Reference number generation produces unique sequential values |
 | | Remarks are required for rejection and document request transitions |
-| | DocumentsRequested→UnderReview requires at least one new document uploaded |
+| | DocumentsRequested→UnderReview requires an admin. Customer edits and uploads after submission are rejected. |
 | `AuthServiceTests.cs` | Registration always assigns Customer role regardless of input |
 | | Duplicate email registration fails with appropriate error |
 | | JWT token contains correct claims (userId, role) |
@@ -850,7 +850,7 @@ wealthflow-client/
 |---|---|
 | `AuthEndpointTests.cs` | Register → login → access protected endpoint → token refresh |
 | | Registration returns Customer role (never Admin or SupportAgent) |
-| `ApplicationWorkflowTests.cs` | Full lifecycle: create Draft → submit → admin picks up (UnderReview) → admin requests docs (DocumentsRequested) → customer uploads doc → customer resubmits (UnderReview) → admin approves |
+| `ApplicationWorkflowTests.cs` | Full lifecycle: create Draft → submit → admin picks up (UnderReview) → admin requests docs (DocumentsRequested) → admin handles the request and resumes review (UnderReview) → admin approves |
 | | Full lifecycle with rejection: create → submit → review → reject with remarks |
 | | Verify complete `ApplicationStatusHistory` chain at each step |
 | | Invalid transitions return 400 with descriptive error |
@@ -966,7 +966,7 @@ wealthflow-client/
 - Implement `Application`, `ApplicationStatusHistory` entities
 - Implement `ApplicationService` with **complete lifecycle enforcement** (Draft → Submitted → UnderReview → DocumentsRequested ↔ UnderReview → Approved / Rejected)
 - Implement all transition rules: role authorization, conditions, remarks requirements
-- Implement `ApplicationController` (create, update draft, submit, resubmit, list own, detail, history)
+- Implement `ApplicationController` (create, update draft, submit, list own, detail, history). Customer writes stop at submission.
 - Implement `ReferenceNumber` generation (e.g., `WF-2026-000001`)
 - Every transition creates an `ApplicationStatusHistory` record
 
@@ -1039,7 +1039,7 @@ wealthflow-client/
 - Clicking a notification navigates to the relevant application
 
 **Unit tests (Day 6):**
-- `ApplicationServiceTests`: all valid transitions succeed; all invalid transitions throw; customer cannot approve/reject; remarks required for rejection and document-request; DocumentsRequested→UnderReview requires new document
+- `ApplicationServiceTests`: all valid transitions succeed; all invalid transitions throw; customer cannot approve/reject; remarks required for rejection and document-request; DocumentsRequested→UnderReview requires an admin
 - `NotificationServiceTests`: correct notifications created on approval, rejection, document request, document verification
 - `AuthServiceTests`: registration always assigns Customer role
 

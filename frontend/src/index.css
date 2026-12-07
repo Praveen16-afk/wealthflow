@@ -1,0 +1,98 @@
+@import 'tailwindcss';
+@config '../tailwind.config.js';
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'Inter', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-color: #FDFBF7;
+  color: #0B1D3A;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F7F3EB;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #0D9488;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #0F766E;
+}
+
+/* Focus styles */
+*:focus-visible {
+  outline: 2px solid #0D9488;
+  outline-offset: 2px;
+}
+
+/* Animations */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideIn {
+  from { 
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to { 
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.2s ease-out;
+}
+
+.animate-slide-in {
+  animation: slideIn 0.3s ease-out;
+}
+
+/* Loading spinner */
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.animate-spin {
+  animation: spin 1s linear infinite;
+}
+
+.page { max-width: 68rem; margin-inline: auto; display: grid; gap: 1rem; }
+.public-page { padding: clamp(1rem, 5vw, 5rem); }
+.public-page .page { max-width: 38rem; }
+.page h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 700; line-height: 1.15; }
+.page h2 { font-size: 1.15rem; font-weight: 650; margin-bottom: .5rem; }
+.page h3 { font-weight: 650; margin-top: 1rem; }
+.page a { color: #0f766e; text-decoration: underline; text-underline-offset: .2em; }
+.panel, .records > li { border: 1px solid #e6e2d9; background: white; padding: 1rem; border-radius: .75rem; }
+.records { display: grid; gap: .6rem; margin-top: .5rem; padding: 0; list-style: none; }
+.form-grid, .card-grid { display: grid; gap: 1rem; }
+.card-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.form-grid label, .panel > label { display: grid; gap: .35rem; max-width: 34rem; font-weight: 550; }
+.page :is(input, select, textarea) { border: 1px solid #aab1b7; border-radius: .4rem; padding: .55rem; background: white; width: 100%; min-width: 0; }
+.page textarea { min-height: 3rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.page :is(.actions button, .records button, .form-grid > button, section.page > button) { width: fit-content; background: #0f766e; color: white; border-radius: .4rem; padding: .5rem .85rem; }
+.page button:disabled { opacity: .55; }
+.page-note { color: #475569; }
+.page-error { color: #9f1239; }
+.page-success { color: #115e59; }

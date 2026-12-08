@@ -60,31 +60,31 @@ export function Sidebar({ collapsed = false, onToggle, onNavigate }: SidebarProp
   return (
     <aside
       className={clsx(
-        'fixed left-0 top-0 z-40 h-screen bg-white border-r border-gray-200 transition-all duration-300 flex flex-col',
+        'fixed left-0 top-0 z-40 h-screen bg-panel border-r border-line transition-all duration-300 flex flex-col',
         collapsed ? 'w-16' : 'w-64'
       )}
       aria-label="Main navigation"
     >
-      <div className="flex h-16 items-center justify-between px-4 border-b border-gray-100">
+      <div className="flex h-16 items-center justify-between px-4 border-b border-line">
         {!collapsed && (
           <NavLink to="/dashboard" className="flex items-center gap-2">
-            <div className="h-8 w-8 rounded-lg bg-teal-600 flex items-center justify-center">
-              <Building2 className="h-5 w-5 text-white" />
+            <div className="h-8 w-8 rounded-lg bg-brand flex items-center justify-center">
+              <Building2 className="h-5 w-5 text-on-brand" />
             </div>
-            <span className="font-semibold text-lg text-navy-900">WealthFlow</span>
+            <span className="font-semibold text-lg text-ink">WealthFlow</span>
           </NavLink>
         )}
         {collapsed && (
           <NavLink to="/dashboard" className="flex items-center justify-center" aria-label="WealthFlow Home">
-            <div className="h-8 w-8 rounded-lg bg-teal-600 flex items-center justify-center">
-              <Building2 className="h-5 w-5 text-white" />
+            <div className="h-8 w-8 rounded-lg bg-brand flex items-center justify-center">
+              <Building2 className="h-5 w-5 text-on-brand" />
             </div>
           </NavLink>
         )}
         <button
           onClick={onToggle}
           className={clsx(
-            'p-2 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors',
+            'p-2 rounded-lg text-muted hover:text-secondary hover:bg-hover transition-colors',
             collapsed && 'ml-auto'
           )}
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
@@ -106,27 +106,27 @@ export function Sidebar({ collapsed = false, onToggle, onNavigate }: SidebarProp
               className={({ isActive: active }) => clsx(
                 'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
                 active
-                  ? 'bg-teal-50 text-teal-700'
-                  : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900',
+                  ? 'bg-active text-accent'
+                  : 'text-secondary hover:bg-hover hover:text-ink',
                 collapsed && 'justify-center'
               )}
               aria-current={isActive ? 'page' : undefined}
               title={collapsed ? item.label : undefined}
             >
-              <item.icon className={clsx('h-5 w-5 flex-shrink-0', isActive && 'text-teal-600')} aria-hidden="true" />
+              <item.icon className={clsx('h-5 w-5 flex-shrink-0', isActive && 'text-accent')} aria-hidden="true" />
               {!collapsed && <span>{item.label}</span>}
             </NavLink>
           )
         })}
       </nav>
 
-      <div className="p-4 border-t border-gray-100">
+      <div className="p-4 border-t border-line">
         {!collapsed && (
           <div className="mb-3 px-3 py-2">
-            <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <p className="text-xs font-medium text-muted uppercase tracking-wider break-all">
               {user?.email}
             </p>
-            <p className="text-xs text-gray-400 capitalize">
+            <p className="text-xs text-muted capitalize">
               {user?.roles[0]?.toLowerCase() || 'user'}
             </p>
           </div>
@@ -135,7 +135,7 @@ export function Sidebar({ collapsed = false, onToggle, onNavigate }: SidebarProp
           to="/"
           onClick={() => logout()}
           className={clsx(
-            'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-red-600 hover:bg-red-50 transition-colors',
+            'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-danger hover:bg-danger-soft transition-colors',
             collapsed && 'justify-center'
           )}
           title={collapsed ? 'Logout' : undefined}

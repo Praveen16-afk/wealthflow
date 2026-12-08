@@ -29,15 +29,15 @@ export function Table<T>({
   ...props
 }: TableProps<T>) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+    <div className="overflow-x-auto rounded-lg border border-line bg-panel">
       <table className={clsx('w-full', className)} {...props}>
-        <thead className="bg-navy-50 border-b border-gray-200">
+        <thead className="bg-hover border-b border-line">
           <tr>
             {columns.map((column) => (
               <th
                 key={column.key}
                 className={clsx(
-                  'px-4 py-3 text-left text-xs font-semibold text-navy-700 uppercase tracking-wider',
+                  'px-4 py-3 text-left text-xs font-semibold text-secondary uppercase tracking-wider',
                   column.className
                 )}
               >
@@ -46,10 +46,10 @@ export function Table<T>({
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100">
+        <tbody className="divide-y divide-line">
           {data.length === 0 ? (
             <tr>
-              <td colSpan={columns.length} className="px-4 py-12 text-center text-gray-500">
+              <td colSpan={columns.length} className="px-4 py-12 text-center text-muted">
                 {emptyMessage}
               </td>
             </tr>
@@ -58,12 +58,12 @@ export function Table<T>({
               <tr
                 key={keyExtractor(row)}
                 className={clsx(
-                  hoverable && 'hover:bg-navy-50 transition-colors',
-                  striped && 'even:bg-white odd:bg-navy-50/30'
+                  hoverable && 'hover:bg-hover transition-colors',
+                  striped && 'even:bg-panel odd:bg-hover/30'
                 )}
               >
                 {columns.map((column) => (
-                  <td key={column.key} className={clsx('px-4 py-3 text-sm text-navy-800', column.className)}>
+                  <td key={column.key} className={clsx('px-4 py-3 text-sm text-ink', column.className)}>
                     {column.render ? column.render(row) : (row as Record<string, unknown>)[column.key]?.toString() ?? '-'}
                   </td>
                 ))}

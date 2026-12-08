@@ -20,6 +20,8 @@ public class AuthService : IAuthService
     private readonly IValidator<LoginRequest> _loginValidator;
     private readonly IValidator<RefreshTokenRequest> _refreshTokenValidator;
     private readonly ILogger<AuthService> _logger;
+    private readonly EmailOtpService _otp;
+    private readonly ITransactionalEmail _email;
 
     public AuthService(
         UserManager<ApplicationUser> userManager,
@@ -29,7 +31,9 @@ public class AuthService : IAuthService
         IValidator<RegisterRequest> registerValidator,
         IValidator<LoginRequest> loginValidator,
         IValidator<RefreshTokenRequest> refreshTokenValidator,
-        ILogger<AuthService> logger)
+        ILogger<AuthService> logger,
+        EmailOtpService otp,
+        ITransactionalEmail email)
     {
         _userManager = userManager;
         _roleManager = roleManager;
@@ -39,9 +43,11 @@ public class AuthService : IAuthService
         _loginValidator = loginValidator;
         _refreshTokenValidator = refreshTokenValidator;
         _logger = logger;
+        _otp = otp;
+        _email = email;
     }
 
-    public async Task<AuthResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
+    public async Task<EmailVerificationPending> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
     {
         var validationResult = await _registerValidator.ValidateAsync(request, cancellationToken);
         if (!validationResult.IsValid)
@@ -56,71 +62,96 @@ public class AuthService : IAuthService
             throw new ConflictException("This email address is reserved.");
         }
 
-        // Check for duplicate email -> 409 Conflict
-        var existingUser = await _userManager.FindByEmailAsync(request.Email);
+        var address = request.Email.Trim();
+        var existingUser = await _userManager.FindByEmailAsync(address);
         if (existingUser != null)
         {
-            _logger.LogWarning("Registration attempt failed: email {Email} is already registered.", request.Email);
+            _logger.LogWarning("Registration attempt for an existing email.");
             throw new ConflictException("An account with this email address already exists.");
         }
 
-        // Ensure default role exists
+        _otp.EnsureConfigured();
         if (!await _roleManager.RoleExistsAsync(Roles.Customer))
+            throw new VerificationUnavailableException("Registration is temporarily unavailable.");
+
+        var strategy = _dbContext.Database.CreateExecutionStrategy();
+        var challenge = await strategy.ExecuteAsync(async () =>
         {
-            await _roleManager.CreateAsync(new IdentityRole<Guid>(Roles.Customer));
-        }
+            _dbContext.ChangeTracker.Clear();
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+            var user = new ApplicationUser
+            {
+                Id = Guid.NewGuid(),
+                UserName = address,
+                Email = address,
+                CreatedAt = DateTime.UtcNow,
+                RequiresEmailVerification = true
+            };
 
-        var user = new ApplicationUser
-        {
-            UserName = request.Email,
-            Email = request.Email,
-            CreatedAt = DateTime.UtcNow
-        };
+            var created = await _userManager.CreateAsync(user, request.Password);
+            if (!created.Succeeded)
+            {
+                if (created.Errors.Any(error => error.Code is "DuplicateEmail" or "DuplicateUserName"))
+                    throw new ConflictException("An account with this email address already exists.");
+                throw new ValidationException("User registration failed.", created.Errors.Select(error => error.Description).ToList());
+            }
 
-        var createResult = await _userManager.CreateAsync(user, request.Password);
-        if (!createResult.Succeeded)
-        {
-            var errors = createResult.Errors.Select(e => e.Description).ToList();
-            throw new ValidationException("User registration failed.", errors);
-        }
+            var assigned = await _userManager.AddToRoleAsync(user, Roles.Customer);
+            if (!assigned.Succeeded)
+                throw new VerificationUnavailableException("Registration is temporarily unavailable.");
 
-        // SECURITY RULE: Registration ALWAYS assigns Customer role on the server.
-        // The DTO has no role field and server-side logic strictly assigns Customer.
-        var roleResult = await _userManager.AddToRoleAsync(user, Roles.Customer);
-        if (!roleResult.Succeeded)
-        {
-            var errors = roleResult.Errors.Select(e => e.Description).ToList();
-            throw new ValidationException("Customer role could not be assigned.", errors);
-        }
+            var pending = new EmailOtp { UserId = user.Id, ScopeId = Guid.Empty };
+            _dbContext.EmailOtps.Add(pending);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return pending;
+        });
 
-        var roles = new List<string> { Roles.Customer };
-
-        var (accessToken, accessExpires) = _tokenService.GenerateAccessToken(user, roles);
-        var (rawRefreshToken, tokenHash, refreshExpires) = _tokenService.GenerateRefreshToken();
-
-        var refreshTokenEntity = new RefreshToken
-        {
-            UserId = user.Id,
-            TokenHash = tokenHash,
-            ExpiresAtUtc = refreshExpires,
-            CreatedAtUtc = DateTime.UtcNow
-        };
-
-        _dbContext.RefreshTokens.Add(refreshTokenEntity);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        _logger.LogInformation("Customer registered successfully with ID {UserId}", user.Id);
-
-        return new AuthResponse(
-            user.Id,
-            user.Email!,
-            roles,
-            accessToken,
-            rawRefreshToken,
-            accessExpires
-        );
+        var sent = await _otp.IssueAsync(challenge, address, cancellationToken);
+        return new EmailVerificationPending(challenge.Id, sent);
     }
 
+    public async Task VerifyEmailAsync(VerifyEmailRequest request, CancellationToken cancellationToken = default)
+    {
+        var pending = await GetPendingRegistrationAsync(request.ChallengeId, cancellationToken);
+        await _otp.ConsumeAsync(pending?.Challenge, request.Code, cancellationToken);
+
+        // Identity and the tracked OTP use the same context and commit together.
+        var user = pending!.Value.User;
+        user.EmailConfirmed = true;
+        var updated = await _userManager.UpdateAsync(user);
+        if (!updated.Succeeded)
+            throw new ValidationException("The verification code is invalid or expired. Request a new code if needed.");
+
+        await _email.SendWelcomeAsync(user.Email!);
+    }
+
+    public async Task ResendOtpAsync(Guid challengeId, CancellationToken cancellationToken = default)
+    {
+        var pending = await GetPendingRegistrationAsync(challengeId, cancellationToken);
+        if (pending is null)
+            return;
+        try
+        {
+            await _otp.IssueAsync(pending.Value.Challenge, pending.Value.User.Email!, cancellationToken);
+        }
+        catch (VerificationRateLimitException)
+        {
+            // Keep the anonymous response identical for missing, used and throttled challenges.
+        }
+    }
+
+    private async Task<(EmailOtp Challenge, ApplicationUser User)?> GetPendingRegistrationAsync(
+        Guid challengeId, CancellationToken cancellationToken)
+    {
+        var challenge = await _dbContext.EmailOtps.SingleOrDefaultAsync(
+            item => item.Id == challengeId && item.ScopeId == Guid.Empty, cancellationToken);
+        if (challenge is null)
+            return null;
+
+        var user = await _userManager.FindByIdAsync(challenge.UserId.ToString());
+        return user is { RequiresEmailVerification: true, EmailConfirmed: false } ? (challenge, user) : null;
+    }
     public async Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
         var validationResult = await _loginValidator.ValidateAsync(request, cancellationToken);
@@ -162,6 +193,15 @@ public class AuthService : IAuthService
         if (!roles.Contains(request.Role))
         {
             throw new UnauthorizedException("This account cannot sign in through the selected portal.");
+        }
+
+        if (user.RequiresEmailVerification && !user.EmailConfirmed)
+        {
+            var challengeId = await _dbContext.EmailOtps
+                .Where(item => item.UserId == user.Id && item.ScopeId == Guid.Empty)
+                .Select(item => item.Id)
+                .SingleAsync(cancellationToken);
+            throw new EmailVerificationRequiredException(challengeId);
         }
 
         if (request.Role != Roles.Customer && !user.EmailConfirmed)
@@ -233,6 +273,8 @@ public class AuthService : IAuthService
         }
 
         var user = existingToken.User;
+        if (user.RequiresEmailVerification && !user.EmailConfirmed)
+            throw new UnauthorizedException("Email verification is required.");
         var roles = (await _userManager.GetRolesAsync(user)).ToList();
 
         // Rotate token: revoke old token and record replacement

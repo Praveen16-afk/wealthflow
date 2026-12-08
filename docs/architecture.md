@@ -332,7 +332,7 @@ stateDiagram-v2
 
 | From Status | To Status | Authorized Role | Conditions | Audit |
 |---|---|---|---|---|
-| Draft | Submitted | Customer | Customer owns the application; application has required fields populated | Record: Draft → Submitted, actor = customer, timestamp |
+| Draft | Submitted | Customer | Customer owns the application, required fields are present, and the application-specific email OTP is valid | Record: Draft → Submitted, actor = customer, timestamp |
 | Submitted | UnderReview | Admin | — | Record: Submitted → UnderReview, actor = admin, timestamp |
 | UnderReview | DocumentsRequested | Admin | Remarks are required (must explain what documents are needed) | Record: UnderReview → DocumentsRequested, actor = admin, timestamp, remarks |
 | DocumentsRequested | UnderReview | Admin | Admin resumes review after handling the request | Record: DocumentsRequested → UnderReview, actor = admin, timestamp |
@@ -450,8 +450,10 @@ In-app notifications for status changes, document requests, ticket updates. Not 
 
 | Method | Endpoint | Auth | Roles | Description |
 |---|---|---|---|---|
-| POST | `/api/auth/register` | No | — | Register new customer (always assigns Customer role server-side) |
-| POST | `/api/auth/login` | No | — | Verifies password and selected role before issuing a JWT. Admin and SupportAgent accounts must have a verified email. |
+| POST | `/api/auth/register` | No | — | Validate Turnstile, assign Customer role, and start pending email verification. |
+| POST | `/api/auth/verify-email` | No | — | Consume the registration OTP and activate the account. |
+| POST | `/api/auth/resend-otp` | No | — | Request a replacement registration OTP using the opaque challenge ID. |
+| POST | `/api/auth/login` | No | — | Validate Turnstile, verify password and role, then issue JWTs for eligible accounts. Login does not send an OTP. |
 | POST | `/api/auth/refresh` | Yes | Any | Refresh expired token |
 | GET | `/api/auth/me` | Yes | Any | Get current user info and role |
 
@@ -482,7 +484,8 @@ Products are seeded at startup and browsed by customers. Admin CRUD for products
 | GET | `/api/applications` | Yes | Customer | List own applications |
 | GET | `/api/applications/{id}` | Yes | Customer | Get own application details (ownership enforced) |
 | PUT | `/api/applications/{id}` | Yes | Customer | Update draft application (ownership enforced, Draft status only) |
-| POST | `/api/applications/{id}/submit` | Yes | Customer | Submit application: Draft → Submitted (ownership enforced) |
+| POST | `/api/applications/{id}/submission-otp` | Yes | Customer | Send an application-specific OTP to the owner of a draft. |
+| POST | `/api/applications/{id}/submit` | Yes | Customer | Atomically consume the application's OTP and transition Draft → Submitted. |
 | POST | `/api/applications/{id}/resubmit` | Yes | Customer | Legacy route. Customer-owned submitted applications return HTTP 400 and remain read-only |
 | GET | `/api/applications/{id}/history` | Yes | Customer (own), Admin | Get status change history |
 | GET | `/api/admin/applications` | Yes | Admin | List all applications (filtered by status, paginated) |

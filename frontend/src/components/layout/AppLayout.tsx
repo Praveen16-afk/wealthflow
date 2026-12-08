@@ -9,7 +9,7 @@ export function AppLayout() {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   return (
-    <div className="min-h-screen bg-warm-50">
+    <div className="min-h-screen bg-canvas">
       <div className={clsx('lg:block', !mobileMenuOpen && 'hidden')}>
         <Sidebar collapsed={sidebarCollapsed} onToggle={() => {
           if (window.matchMedia('(min-width: 1024px)').matches) setSidebarCollapsed(!sidebarCollapsed)

@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using WealthFlow.API.Modules.Identity.DTOs;
 using WealthFlow.API.Common.Exceptions;
 using WealthFlow.API.Common.Models;
 using WealthFlow.API.Modules.Banking.DTOs;
@@ -67,14 +69,25 @@ public class ApplicationController : ControllerBase
         return Ok(ApiResponse<ApplicationDto>.SuccessResult(application, "Application updated successfully."));
     }
 
+    [HttpPost("{applicationId:guid}/submission-otp")]
+    [EnableRateLimiting("otp-application-send")]
+    [ProducesResponseType(typeof(ApiResponse<OtpDelivery>), StatusCodes.Status202Accepted)]
+    public async Task<IActionResult> RequestSubmissionOtp(Guid applicationId, CancellationToken cancellationToken)
+    {
+        var sent = await _applicationService.RequestSubmissionOtpAsync(GetUserId(), applicationId, cancellationToken);
+        return Accepted(ApiResponse<OtpDelivery>.SuccessResult(new OtpDelivery(sent),
+            sent ? "Check your email for your application submission code." : "Email could not be sent. You can request another code."));
+    }
+
     [HttpPost("{applicationId:guid}/submit")]
+    [EnableRateLimiting("otp-application-submit")]
     [ProducesResponseType(typeof(ApiResponse<ApplicationDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> SubmitApplication(Guid applicationId, CancellationToken cancellationToken)
+    public async Task<IActionResult> SubmitApplication(Guid applicationId, [FromBody] SubmitWithOtpRequest request, CancellationToken cancellationToken)
     {
         var userId = GetUserId();
-        var application = await _applicationService.SubmitApplicationAsync(userId, applicationId, cancellationToken);
+        var application = await _applicationService.SubmitApplicationAsync(userId, applicationId, request.Code, cancellationToken);
         return Ok(ApiResponse<ApplicationDto>.SuccessResult(application, "Application submitted successfully."));
     }
 

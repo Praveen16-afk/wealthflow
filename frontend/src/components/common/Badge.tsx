@@ -8,12 +8,12 @@ interface BadgeProps {
 }
 
 const variantStyles = {
-  default: 'bg-navy-100 text-navy-800',
-  success: 'bg-green-100 text-green-800',
-  warning: 'bg-amber-100 text-amber-800',
-  danger: 'bg-red-100 text-red-800',
-  info: 'bg-teal-100 text-teal-800',
-  neutral: 'bg-gray-100 text-gray-800',
+  default: 'bg-info-soft text-ink',
+  success: 'bg-success-soft text-success',
+  warning: 'bg-warning-soft text-warning',
+  danger: 'bg-danger-soft text-danger',
+  info: 'bg-active text-accent',
+  neutral: 'bg-subtle text-ink',
 }
 
 const sizeStyles = {

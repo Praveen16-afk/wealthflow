@@ -106,18 +106,25 @@ export function TicketDetail({ staff = false }: { staff?: boolean }) {
     {staff && <section className="panel">
       <h2>Support assistant</h2>
       <p className="page-note">Use synthetic ticket content only. Review generated suggestions before sending a reply.</p>
-      <button className="bg-teal-600 text-white px-4 py-2 rounded-md" disabled={action.busy} onClick={() => void action.run(async () => {
+      <button className="bg-brand hover:bg-brand-hover text-on-brand px-4 py-2 rounded-md" disabled={action.busy} onClick={() => void action.run(async () => {
         const response = await aiApi.generateSummary(id)
-        setResult({ ticketId: id, data: requireData(response), message: response.message })
+        setResult({ ticketId: id, data: requireData(response), message: response.message === 'Success' ? '' : response.message })
       })}>{action.busy ? 'Generating…' : 'Generate ticket analysis'}</button>
       {result?.ticketId === id && result.message && <p role="status">{result.message}</p>}
       {analysis && <div aria-live="polite">
-        <h3>Summary</h3><p>{analysis.summary}</p>
+        <p className="page-note">
+          <strong>{analysis.isLocal ? 'Local demo guidance' : 'Gemini analysis'}</strong>
+          {' · '}{new Date(analysis.generatedAt).toLocaleString()}
+          {analysis.isLocal
+            ? ' · Ticket excerpt, keyword estimate and policy template. This preview is temporary. Any saved Gemini analysis remains available when you reopen the ticket.'
+            : ' · Saved to this ticket. Review the draft against demo policy before replying.'}
+        </p>
+        <h3>{analysis.isLocal ? 'Ticket excerpt' : 'Summary'}</h3><p className="whitespace-pre-wrap">{analysis.summary}</p>
         <h3>Suggested reply</h3><p className="whitespace-pre-wrap">{analysis.suggestedResponse || 'No reply suggested.'}</p>
         <h3>Sentiment</h3><p>{analysis.sentimentLabel}{analysis.sentimentExplanation && ' — ' + analysis.sentimentExplanation}</p>
         <h3>Next best actions</h3>
         <ol className="records">{analysis.nextBestActions.map(item => <li key={item.id}>
-          <strong>{item.action}</strong>{item.reason && <p>{item.reason}</p>}
+          <strong>{item.action}</strong> · {item.priority} priority{item.reason && <p>{item.reason}</p>}
         </li>)}</ol>
       </div>}
     </section>}

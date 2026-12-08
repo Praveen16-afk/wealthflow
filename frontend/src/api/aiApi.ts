@@ -1,6 +1,7 @@
 import axiosInstance from './axiosInstance'
 
 export interface AISummaryDto {
+  isLocal: boolean
   id: string
   summary: string
   sentimentLabel: string

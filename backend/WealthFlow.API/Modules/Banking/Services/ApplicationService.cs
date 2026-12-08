@@ -9,6 +9,7 @@ using WealthFlow.API.Modules.Banking.DTOs;
 using WealthFlow.API.Modules.Banking.Enums;
 using WealthFlow.API.Modules.Banking.Services;
 using WealthFlow.API.Modules.Documents.Enums;
+using WealthFlow.API.Modules.Identity.Services;
 using ValidationException = WealthFlow.API.Common.Exceptions.ValidationException;
 
 namespace WealthFlow.API.Modules.Banking.Services;
@@ -21,6 +22,7 @@ public class ApplicationService : IApplicationService
     private readonly IValidator<ReviewApplicationRequest> _reviewValidator;
     private readonly INotificationService _notificationService;
     private readonly ILogger<ApplicationService> _logger;
+    private readonly EmailOtpService _otp;
 
     public ApplicationService(
         ApplicationDbContext dbContext,
@@ -28,7 +30,8 @@ public class ApplicationService : IApplicationService
         IValidator<UpdateApplicationRequest> updateValidator,
         IValidator<ReviewApplicationRequest> reviewValidator,
         INotificationService notificationService,
-        ILogger<ApplicationService> logger)
+        ILogger<ApplicationService> logger,
+        EmailOtpService otp)
     {
         _dbContext = dbContext;
         _createValidator = createValidator;
@@ -36,6 +39,7 @@ public class ApplicationService : IApplicationService
         _reviewValidator = reviewValidator;
         _notificationService = notificationService;
         _logger = logger;
+        _otp = otp;
     }
 
     public async Task<ApplicationDto> CreateApplicationAsync(Guid userId, CreateApplicationRequest request, CancellationToken cancellationToken = default)
@@ -215,7 +219,32 @@ public class ApplicationService : IApplicationService
         return await GetApplicationDtoAsync(applicationId, cancellationToken);
     }
 
-    public async Task<ApplicationDto> SubmitApplicationAsync(Guid userId, Guid applicationId, CancellationToken cancellationToken = default)
+    public async Task<bool> RequestSubmissionOtpAsync(Guid userId, Guid applicationId, CancellationToken cancellationToken = default)
+    {
+        var application = await _dbContext.Applications
+            .SingleOrDefaultAsync(item => item.Id == applicationId && item.CustomerProfile.UserId == userId, cancellationToken);
+        if (application is null)
+            throw new NotFoundException("Application not found.");
+        if (application.Status != ApplicationStatus.Draft)
+            throw new ValidationException("Only draft applications can receive a submission code.");
+
+        var address = await _dbContext.Users.Where(user => user.Id == userId)
+            .Select(user => user.Email).SingleAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(address))
+            throw new ValidationException("An email address is required to submit an application.");
+
+        var challenge = await _dbContext.EmailOtps.SingleOrDefaultAsync(
+            item => item.UserId == userId && item.ScopeId == applicationId, cancellationToken);
+        if (challenge is null)
+        {
+            challenge = new EmailOtp { UserId = userId, ScopeId = applicationId };
+            _dbContext.EmailOtps.Add(challenge);
+        }
+
+        return await _otp.IssueAsync(challenge, address, cancellationToken);
+    }
+
+    public async Task<ApplicationDto> SubmitApplicationAsync(Guid userId, Guid applicationId, string code, CancellationToken cancellationToken = default)
     {
         var profile = await _dbContext.CustomerProfiles.FirstOrDefaultAsync(c => c.UserId == userId, cancellationToken);
         if (profile == null)
@@ -241,6 +270,10 @@ public class ApplicationService : IApplicationService
         {
             throw new ValidationException("Requested amount is required.");
         }
+
+        var challenge = await _dbContext.EmailOtps.SingleOrDefaultAsync(
+            item => item.UserId == userId && item.ScopeId == applicationId, cancellationToken);
+        await _otp.ConsumeAsync(challenge, code, cancellationToken);
 
         var previousStatus = application.Status;
         application.Status = ApplicationStatus.Submitted;

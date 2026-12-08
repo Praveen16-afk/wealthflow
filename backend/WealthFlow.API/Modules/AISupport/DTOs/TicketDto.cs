@@ -66,7 +66,8 @@ public record AISummaryDto(
     string? SentimentExplanation,
     string? SuggestedResponse,
     DateTime GeneratedAt,
-    IReadOnlyList<NextBestActionDto> NextBestActions
+    IReadOnlyList<NextBestActionDto> NextBestActions,
+    bool IsLocal = false
 );
 
 public record NextBestActionDto(

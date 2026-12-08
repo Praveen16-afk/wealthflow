@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using WealthFlow.API.Common.Exceptions;
 using WealthFlow.API.Common.Models;
 using WealthFlow.API.Modules.Identity.DTOs;
@@ -13,32 +14,74 @@ namespace WealthFlow.API.Modules.Identity.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly IAuthService _authService;
+    private readonly TurnstileService _captcha;
 
-    public AuthController(IAuthService authService)
+    public AuthController(IAuthService authService, TurnstileService captcha)
     {
         _authService = authService;
+        _captcha = captcha;
     }
 
     [HttpPost("register")]
     [AllowAnonymous]
-    [ProducesResponseType(typeof(ApiResponse<AuthResponse>), StatusCodes.Status201Created)]
+    [EnableRateLimiting("auth-entry")]
+    [ProducesResponseType(typeof(ApiResponse<EmailVerificationPending>), StatusCodes.Status202Accepted)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request, CancellationToken cancellationToken)
     {
+        await _captcha.ValidateAsync(request.CaptchaToken, registration: true, cancellationToken);
         var response = await _authService.RegisterAsync(request, cancellationToken);
-        return StatusCode(StatusCodes.Status201Created, ApiResponse<AuthResponse>.SuccessResult(response, "Registration successful. Welcome to WealthFlow!"));
+        return Accepted(ApiResponse<EmailVerificationPending>.SuccessResult(response,
+            response.EmailSent ? "Check your email for your verification code." : "Email could not be sent. You can request another code."));
+    }
+
+    [HttpPost("verify-email")]
+    [AllowAnonymous]
+    [EnableRateLimiting("otp-public")]
+    [ProducesResponseType(typeof(ApiResponse<string>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> VerifyEmail([FromBody] VerifyEmailRequest request, CancellationToken cancellationToken)
+    {
+        await _authService.VerifyEmailAsync(request, cancellationToken);
+        return Ok(ApiResponse<string>.SuccessResult("Email verified. Sign in to continue."));
+    }
+
+    [HttpPost("resend-otp")]
+    [AllowAnonymous]
+    [EnableRateLimiting("otp-public")]
+    [ProducesResponseType(typeof(ApiResponse<string>), StatusCodes.Status202Accepted)]
+    public async Task<IActionResult> ResendOtp([FromBody] VerificationChallengeRequest request, CancellationToken cancellationToken)
+    {
+        await _authService.ResendOtpAsync(request.ChallengeId, cancellationToken);
+        return Accepted(ApiResponse<string>.SuccessResult("If the verification request is active, a code may be sent. Check your inbox or try again later."));
     }
 
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting("auth-entry")]
+    [ProducesResponseType(typeof(ApiResponse<EmailVerificationPending>), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiResponse<AuthResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)
     {
-        var response = await _authService.LoginAsync(request, cancellationToken);
-        return Ok(ApiResponse<AuthResponse>.SuccessResult(response, "Login successful."));
+        await _captcha.ValidateAsync(request.CaptchaToken, registration: false, cancellationToken);
+        try
+        {
+            var response = await _authService.LoginAsync(request, cancellationToken);
+            return Ok(ApiResponse<AuthResponse>.SuccessResult(response, "Login successful."));
+        }
+        catch (EmailVerificationRequiredException pending)
+        {
+            // Only reached after successful password and role checks.
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiResponse<EmailVerificationPending>
+            {
+                Success = false,
+                Message = pending.Message,
+                Data = new EmailVerificationPending(pending.ChallengeId, false)
+            });
+        }
     }
 
     [HttpPost("refresh")]

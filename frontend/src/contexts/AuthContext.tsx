@@ -15,8 +15,8 @@ interface AuthContextType {
   accessToken: string | null
   refreshToken: string | null
   loading: boolean
-  login: (email: string, password: string, role: SignInRole) => Promise<void>
-  register: (email: string, password: string, confirmPassword: string) => Promise<void>
+  login: (email: string, password: string, role: SignInRole, captchaToken: string) => Promise<void>
+
   logout: () => Promise<void>
   refreshUser: () => Promise<void>
   hasRole: (role: string) => boolean
@@ -51,8 +51,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(false)
   }
 
-  const login = async (email: string, password: string, role: SignInRole) => {
-    const response = await authApi.login({ email, password, role })
+  const login = async (email: string, password: string, role: SignInRole, captchaToken: string) => {
+    const response = await authApi.login({ email, password, role, captchaToken })
     if (response.success && response.data) {
       const { accessToken, refreshToken, ...userData } = response.data
       localStorage.setItem('accessToken', accessToken)
@@ -63,21 +63,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(userData)
     } else {
       throw new Error(response.message || 'Login failed')
-    }
-  }
-
-  const register = async (email: string, password: string, confirmPassword: string) => {
-    const response = await authApi.register({ email, password, confirmPassword })
-    if (response.success && response.data) {
-      const { accessToken, refreshToken, ...userData } = response.data
-      localStorage.setItem('accessToken', accessToken)
-      localStorage.setItem('refreshToken', refreshToken)
-      localStorage.setItem('user', JSON.stringify(userData))
-      setAccessToken(accessToken)
-      setRefreshToken(refreshToken)
-      setUser(userData)
-    } else {
-      throw new Error(response.message || 'Registration failed')
     }
   }
 
@@ -118,7 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <AuthContext.Provider value={{ user, accessToken, refreshToken, loading, login, register, logout, refreshUser, hasRole }}>
+    <AuthContext.Provider value={{ user, accessToken, refreshToken, loading, login, logout, refreshUser, hasRole }}>
       {children}
     </AuthContext.Provider>
   )

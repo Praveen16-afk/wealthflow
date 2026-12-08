@@ -6,16 +6,16 @@ interface LoadingSpinnerProps {
 }
 
 const sizeStyles = {
-  sm: 'h-4 w-4 border-2',
-  md: 'h-8 w-8 border-3',
-  lg: 'h-12 w-12 border-4',
+  sm: 'h-4 w-4',
+  md: 'h-8 w-8',
+  lg: 'h-12 w-12',
 }
 
 export function LoadingSpinner({ size = 'md', className }: LoadingSpinnerProps) {
   return (
     <div className={clsx('flex items-center justify-center', className)}>
       <svg
-        className={clsx('animate-spin text-teal-600', sizeStyles[size])}
+        className={clsx('animate-spin text-accent', sizeStyles[size])}
         viewBox="0 0 24 24"
         fill="none"
         aria-hidden="true"
@@ -40,9 +40,9 @@ export function LoadingSpinner({ size = 'md', className }: LoadingSpinnerProps) 
 
 export function LoadingOverlay({ message = 'Loading...' }: { message?: string }) {
   return (
-    <div className="fixed inset-0 bg-white/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center gap-4">
+    <div className="fixed inset-0 bg-panel/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center gap-4">
       <LoadingSpinner size="lg" />
-      <p className="text-navy-700 font-medium">{message}</p>
+      <p className="text-secondary font-medium">{message}</p>
     </div>
   )
 }

@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import './theme.css';
 @config '../tailwind.config.js';
 * {
   box-sizing: border-box;
@@ -9,8 +10,8 @@ body {
   font-family: 'Inter', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: #FDFBF7;
-  color: #0B1D3A;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
 }
 
 #root {
@@ -24,21 +25,21 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #F7F3EB;
+  background: var(--color-subtle);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #0D9488;
+  background: var(--color-brand);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #0F766E;
+  background: var(--color-brand-hover);
 }
 
 /* Focus styles */
 *:focus-visible {
-  outline: 2px solid #0D9488;
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -82,17 +83,32 @@ body {
 .page h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 700; line-height: 1.15; }
 .page h2 { font-size: 1.15rem; font-weight: 650; margin-bottom: .5rem; }
 .page h3 { font-weight: 650; margin-top: 1rem; }
-.page a { color: #0f766e; text-decoration: underline; text-underline-offset: .2em; }
-.panel, .records > li { border: 1px solid #e6e2d9; background: white; padding: 1rem; border-radius: .75rem; }
+.page a { color: var(--color-accent); text-decoration: underline; text-underline-offset: .2em; }
+.panel, .records > li { border: 1px solid var(--color-line); background: var(--color-panel); box-shadow: var(--shadow-panel); padding: 1rem; border-radius: .75rem; }
 .records { display: grid; gap: .6rem; margin-top: .5rem; padding: 0; list-style: none; }
 .form-grid, .card-grid { display: grid; gap: 1rem; }
 .card-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
 .form-grid label, .panel > label { display: grid; gap: .35rem; max-width: 34rem; font-weight: 550; }
-.page :is(input, select, textarea) { border: 1px solid #aab1b7; border-radius: .4rem; padding: .55rem; background: white; width: 100%; min-width: 0; }
+.page :is(input, select, textarea) { border: 1px solid var(--color-field-line); border-radius: .4rem; padding: .55rem; background: var(--color-field); color: var(--color-ink); width: 100%; min-width: 0; }
 .page textarea { min-height: 3rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
-.page :is(.actions button, .records button, .form-grid > button, section.page > button) { width: fit-content; background: #0f766e; color: white; border-radius: .4rem; padding: .5rem .85rem; }
-.page button:disabled { opacity: .55; }
-.page-note { color: #475569; }
-.page-error { color: #9f1239; }
-.page-success { color: #115e59; }
+.page :where(.actions button, .records button, .form-grid > button, section.page > button) { width: fit-content; background: var(--color-brand); color: var(--color-on-brand); border-radius: .4rem; padding: .5rem .85rem; }
+.page :where(.actions button, .records button, .form-grid > button, section.page > button):enabled:hover { background: var(--color-brand-hover); }
+.page button:disabled { background: var(--color-subtle); color: var(--color-muted); cursor: not-allowed; opacity: 1; }
+:is(input, textarea)::placeholder { color: var(--color-placeholder); opacity: 1; }
+.page :is(input, select, textarea):disabled { background: var(--color-subtle); color: var(--color-muted); }
+.page :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--color-danger); }
+:is(input, select, textarea) { accent-color: var(--color-accent); }
+option { background: var(--color-field); color: var(--color-ink); }
+:focus-visible { --tw-ring-offset-color: var(--color-panel); }
+.page :is(pre, code) { background: var(--color-subtle); color: var(--color-ink); }
+.page pre { overflow-x: auto; }
+.page, .page > *, .form-grid > * { min-width: 0; }
+.page { overflow-wrap: anywhere; }
+tbody tr[aria-selected="true"] { background: var(--color-active); }
+@media (max-width: 36rem) {
+  .page textarea.ticket-composer { min-height: 5.75rem; }
+}
+.page-note { color: var(--color-muted); }
+.page-error { color: var(--color-danger); }
+.page-success { color: var(--color-success); }

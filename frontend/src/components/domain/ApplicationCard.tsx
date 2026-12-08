@@ -41,17 +41,17 @@ export function ApplicationCard({ application, onClick }: ApplicationCardProps) 
   }
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 hover:border-teal-200 hover:shadow-md transition-all duration-200 p-5">
+    <div className="bg-panel rounded-xl border border-line hover:border-accent hover:shadow-panel transition-all duration-200 p-5">
       <div className="flex items-start justify-between gap-4">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-2">
-            <NavLink to={`/applications/${application.id}`} onClick={onClick} className="font-semibold text-navy-900 hover:text-teal-600 transition-colors">
+            <NavLink to={`/applications/${application.id}`} onClick={onClick} className="font-semibold text-ink hover:text-accent transition-colors">
               {application.referenceNumber}
             </NavLink>
             <Badge variant={statusVariant}>{application.statusDisplay}</Badge>
           </div>
-          <p className="text-sm text-gray-600 mb-3 truncate">{application.productName}</p>
-          <div className="flex items-center gap-4 text-sm text-gray-500">
+          <p className="text-sm text-secondary mb-3 truncate">{application.productName}</p>
+          <div className="flex items-center gap-4 text-sm text-muted">
             <span className="flex items-center gap-1">
               <DollarSign className="h-4 w-4" />
               {formatCurrency(application.requestedAmount)}
@@ -68,7 +68,7 @@ export function ApplicationCard({ application, onClick }: ApplicationCardProps) 
           <NavLink
             to={`/applications/${application.id}`}
             onClick={onClick}
-            className="p-2 rounded-lg text-gray-400 hover:text-teal-600 hover:bg-teal-50 transition-colors"
+            className="p-2 rounded-lg text-muted hover:text-accent hover:bg-active transition-colors"
             aria-label="View application details"
           >
             <ArrowRight className="h-5 w-5" />

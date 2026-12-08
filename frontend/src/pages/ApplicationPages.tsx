@@ -4,6 +4,7 @@ import { applicationApi } from '../api/applicationApi'
 import type { ReviewApplicationRequest } from '../api/applicationApi'
 import { documentApi } from '../api/documentApi'
 import { productApi } from '../api/productApi'
+import { emptyOtp, OtpInput, useOtpCountdown } from '../components/common/OtpInput'
 import { DocumentUpload } from '../components/domain/DocumentUpload'
 import { Feedback, Page } from './Page'
 import { requireData, useAction, usePageData } from './pageState'
@@ -102,10 +103,7 @@ export function ApplicationDetail({ admin = false }: { admin?: boolean }) {
     </section>
     {!admin && editable && <>
       <DocumentUpload applicationId={id} existingDocuments={state.data?.docs} onUploadComplete={state.reload} />
-      <button disabled={action.busy || state.loading} onClick={() => void action.run(async () => {
-        await applicationApi.submitApplication(id)
-        state.reload()
-      }, 'Application submitted.')}>Submit application</button>
+      <ApplicationSubmission key={id} applicationId={id} reload={state.reload} />
     </>}
     {admin && <section className="panel">
       <h2>Review documents</h2>
@@ -148,4 +146,34 @@ export function ApplicationDetail({ admin = false }: { admin?: boolean }) {
       <button disabled={action.busy || state.loading}>Save decision</button>
     </form>}
   </Page>
+}
+
+function ApplicationSubmission({ applicationId, reload }: { applicationId: string; reload: () => void }) {
+  const [digits, setDigits] = useState(emptyOtp)
+  const [delivery, setDelivery] = useState('')
+  const countdown = useOtpCountdown()
+  const action = useAction()
+
+  return <section className="panel">
+    <h2>Confirm application submission</h2>
+    <p>Request a code sent to your account email. Your application becomes read-only after you submit it.</p>
+    <Feedback error={action.error} message={action.message || delivery} />
+    <form className="form-grid" onSubmit={event => {
+      event.preventDefault()
+      if (digits.some(digit => !digit)) return
+      void action.run(async () => {
+        await applicationApi.submitApplication(applicationId, digits.join(''))
+        reload()
+      }, 'Application submitted.')
+    }}>
+      <button type="button" disabled={action.busy || countdown.seconds > 0} onClick={() => void action.run(async () => {
+        const response = await applicationApi.requestSubmissionOtp(applicationId)
+        setDelivery(response.message)
+        setDigits(emptyOtp())
+        countdown.start()
+      })}>{countdown.seconds ? `Resend in ${countdown.seconds}s` : 'Send email code'}</button>
+      <OtpInput digits={digits} onChange={setDigits} disabled={action.busy} />
+      <button disabled={action.busy || digits.some(digit => !digit)}>Verify and submit</button>
+    </form>
+  </section>
 }

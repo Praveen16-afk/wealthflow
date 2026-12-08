@@ -235,6 +235,7 @@ namespace WealthFlow.API.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("Status")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
@@ -355,6 +356,9 @@ namespace WealthFlow.API.Migrations
                     b.Property<bool>("PhoneNumberConfirmed")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("RequiresEmailVerification")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("text");
 
@@ -377,6 +381,22 @@ namespace WealthFlow.API.Migrations
                         .HasDatabaseName("UserNameIndex");
 
                     b.ToTable("AspNetUsers", (string)null);
+                });
+
+            modelBuilder.Entity("WealthFlow.API.Data.Entities.CaptchaRedemption", b =>
+                {
+                    b.Property<string>("TokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("TokenHash");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("CaptchaRedemptions");
                 });
 
             modelBuilder.Entity("WealthFlow.API.Data.Entities.CustomerProfile", b =>
@@ -514,6 +534,55 @@ namespace WealthFlow.API.Migrations
                     b.HasIndex("VerifiedByUserId");
 
                     b.ToTable("Documents");
+                });
+
+            modelBuilder.Entity("WealthFlow.API.Data.Entities.EmailOtp", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CodeAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CodeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LastIssuedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ScopeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SendCount")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("WindowStartsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "ScopeId")
+                        .IsUnique();
+
+                    b.ToTable("EmailOtps");
                 });
 
             modelBuilder.Entity("WealthFlow.API.Data.Entities.NextBestAction", b =>
@@ -951,6 +1020,15 @@ namespace WealthFlow.API.Migrations
                     b.Navigation("CustomerProfile");
 
                     b.Navigation("VerifiedByUser");
+                });
+
+            modelBuilder.Entity("WealthFlow.API.Data.Entities.EmailOtp", b =>
+                {
+                    b.HasOne("WealthFlow.API.Data.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("WealthFlow.API.Data.Entities.NextBestAction", b =>

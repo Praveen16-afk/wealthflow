@@ -15,6 +15,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     {
     }
 
+    public DbSet<EmailOtp> EmailOtps => Set<EmailOtp>();
+    public DbSet<CaptchaRedemption> CaptchaRedemptions => Set<CaptchaRedemption>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<CustomerProfile> CustomerProfiles => Set<CustomerProfile>();
     public DbSet<Product> Products => Set<Product>();
@@ -35,6 +37,22 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
         {
             entity.Property(u => u.Email).HasMaxLength(256);
             entity.Property(u => u.UserName).HasMaxLength(256);
+        });
+
+        builder.Entity<EmailOtp>(entity =>
+        {
+            entity.HasIndex(item => new { item.UserId, item.ScopeId }).IsUnique();
+            entity.Property(item => item.CodeHash).HasMaxLength(64);
+            entity.Property(item => item.Version).IsConcurrencyToken();
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<CaptchaRedemption>(entity =>
+        {
+            entity.HasKey(item => item.TokenHash);
+            entity.Property(item => item.TokenHash).HasMaxLength(64);
+            entity.HasIndex(item => item.ExpiresAt);
         });
 
         builder.Entity<RefreshToken>(entity =>

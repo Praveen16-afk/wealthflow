@@ -4,6 +4,7 @@ export interface RegisterRequest {
   email: string
   password: string
   confirmPassword: string
+  captchaToken: string
 }
 
 export type SignInRole = 'Customer' | 'Admin' | 'SupportAgent'
@@ -12,6 +13,12 @@ export interface LoginRequest {
   email: string
   password: string
   role: SignInRole
+  captchaToken: string
+}
+
+export interface EmailVerificationPending {
+  challengeId: string
+  emailSent: boolean
 }
 
 export interface RefreshTokenRequest {
@@ -47,10 +54,16 @@ export interface ApiResponse<T> {
 }
 
 export const authApi = {
-  register: async (data: RegisterRequest): Promise<ApiResponse<AuthResponse>> => {
+  register: async (data: RegisterRequest): Promise<ApiResponse<EmailVerificationPending>> => {
     const response = await axiosInstance.post('/auth/register', data)
     return response.data
   },
+
+  verifyEmail: async (challengeId: string, code: string): Promise<ApiResponse<string>> =>
+    (await axiosInstance.post('/auth/verify-email', { challengeId, code })).data,
+
+  resendOtp: async (challengeId: string): Promise<ApiResponse<string>> =>
+    (await axiosInstance.post('/auth/resend-otp', { challengeId })).data,
 
   login: async (data: LoginRequest): Promise<ApiResponse<AuthResponse>> => {
     const response = await axiosInstance.post('/auth/login', data)

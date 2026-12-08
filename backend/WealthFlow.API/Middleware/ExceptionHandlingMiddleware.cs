@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using WealthFlow.API.Common.Exceptions;
 using WealthFlow.API.Common.Models;
+using WealthFlow.API.Modules.Identity.Services;
 
 namespace WealthFlow.API.Middleware;
 
@@ -42,6 +43,8 @@ public class ExceptionHandlingMiddleware
 
         var (statusCode, message, errors) = exception switch
         {
+            VerificationRateLimitException limited => (HttpStatusCode.TooManyRequests, limited.Message, new List<string>()),
+            VerificationUnavailableException unavailable => (HttpStatusCode.ServiceUnavailable, unavailable.Message, new List<string>()),
             NotFoundException notFound => (
                 HttpStatusCode.NotFound,
                 notFound.Message,

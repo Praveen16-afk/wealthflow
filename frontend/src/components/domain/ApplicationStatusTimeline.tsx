@@ -8,12 +8,12 @@ interface ApplicationStatusTimelineProps {
 }
 
 const statusConfig: Record<ApplicationStatus, { label: string; icon: React.ComponentType<{ className?: string }>; color: string }> = {
-  Draft: { label: 'Draft', icon: Clock, color: 'text-gray-400' },
-  Submitted: { label: 'Submitted', icon: ArrowRight, color: 'text-teal-500' },
-  UnderReview: { label: 'Under Review', icon: AlertCircle, color: 'text-amber-500' },
-  DocumentsRequested: { label: 'Documents Requested', icon: AlertCircle, color: 'text-amber-500' },
-  Approved: { label: 'Approved', icon: CheckCircle, color: 'text-green-500' },
-  Rejected: { label: 'Rejected', icon: XCircle, color: 'text-red-500' },
+  Draft: { label: 'Draft', icon: Clock, color: 'text-muted' },
+  Submitted: { label: 'Submitted', icon: ArrowRight, color: 'text-accent' },
+  UnderReview: { label: 'Under Review', icon: AlertCircle, color: 'text-warning' },
+  DocumentsRequested: { label: 'Documents Requested', icon: AlertCircle, color: 'text-warning' },
+  Approved: { label: 'Approved', icon: CheckCircle, color: 'text-success' },
+  Rejected: { label: 'Rejected', icon: XCircle, color: 'text-danger' },
 }
 
 import { ArrowRight } from 'lucide-react'
@@ -32,10 +32,10 @@ export function ApplicationStatusTimeline({ history, currentStatus }: Applicatio
   )
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5">
-      <h3 className="text-lg font-semibold text-navy-900 mb-5">Application Timeline</h3>
+    <div className="bg-panel rounded-xl border border-line p-5">
+      <h3 className="text-lg font-semibold text-ink mb-5">Application Timeline</h3>
       <div className="relative">
-        <div className="absolute left-6 top-0 bottom-0 w-0.5 bg-gray-200" aria-hidden="true" />
+        <div className="absolute left-6 top-0 bottom-0 w-0.5 bg-line" aria-hidden="true" />
         <div className="space-y-6">
           {allStatuses.map((status, index) => {
             const config = statusConfig[status]
@@ -50,8 +50,8 @@ export function ApplicationStatusTimeline({ history, currentStatus }: Applicatio
               <div key={status} className="relative flex gap-4">
                 <div className={clsx('flex-shrink-0 flex items-center justify-center h-10 w-10 rounded-full border-2 transition-all', 
                   isCompleted || isCurrent 
-                    ? `bg-${config.color.replace('text-', '')} border-${config.color.replace('text-', '')} text-white`
-                    : 'bg-white border-gray-300 text-gray-400'
+                    ? `bg-panel border-current ${config.color}`
+                    : 'bg-panel border-field-line text-muted'
                 )}>
                   {isCompleted && <CheckCircle className="h-5 w-5" />}
                   {isCurrent && !isCompleted && <Clock className="h-5 w-5 animate-pulse" />}
@@ -60,18 +60,18 @@ export function ApplicationStatusTimeline({ history, currentStatus }: Applicatio
                 <div className="flex-1 pt-1 pb-4">
                   <div className="flex items-center gap-2">
                     <span className={clsx('font-medium text-sm', 
-                      isCompleted || isCurrent ? 'text-navy-900' : 'text-gray-500'
+                      isCompleted || isCurrent ? 'text-ink' : 'text-muted'
                     )}>
                       {config.label}
                     </span>
                     {isCurrent && !isCompleted && (
-                      <span className="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
+                      <span className="text-xs bg-warning-soft text-warning px-2 py-0.5 rounded-full">
                         Current
                       </span>
                     )}
                   </div>
                   {historyEntry && (
-                    <div className="mt-1 text-sm text-gray-500 space-y-1">
+                    <div className="mt-1 text-sm text-muted space-y-1">
                       <p>By: {historyEntry.changedByUserEmail}</p>
                       <p>{new Date(historyEntry.changedAt).toLocaleString()}</p>
                       {historyEntry.remarks && (
@@ -80,7 +80,7 @@ export function ApplicationStatusTimeline({ history, currentStatus }: Applicatio
                     </div>
                   )}
                   {isDraft && !historyEntry && (
-                    <p className="mt-1 text-sm text-gray-500">Application created</p>
+                    <p className="mt-1 text-sm text-muted">Application created</p>
                   )}
                 </div>
               </div>

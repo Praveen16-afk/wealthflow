@@ -162,8 +162,11 @@ export const applicationApi = {
     return response.data
   },
 
-  submitApplication: async (applicationId: string): Promise<ApiResponse<ApplicationDto>> => {
-    const response = await axiosInstance.post(`/applications/${applicationId}/submit`)
+  requestSubmissionOtp: async (applicationId: string): Promise<ApiResponse<{ emailSent: boolean }>> =>
+    (await axiosInstance.post(`/applications/${applicationId}/submission-otp`)).data,
+
+  submitApplication: async (applicationId: string, code: string): Promise<ApiResponse<ApplicationDto>> => {
+    const response = await axiosInstance.post(`/applications/${applicationId}/submit`, { code })
     return response.data
   },
 

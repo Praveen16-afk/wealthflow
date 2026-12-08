@@ -11,6 +11,7 @@ var builder = WebApplication.CreateBuilder(args);
 // Register modular configuration extensions
 builder.Services.AddDatabaseConfiguration(builder.Configuration);
 builder.Services.AddAuthConfiguration(builder.Configuration);
+builder.Services.AddVerificationConfiguration(builder.Configuration);
 builder.Services.AddCorsConfiguration(builder.Configuration);
 builder.Services.AddSwaggerConfiguration();
 builder.Services.AddStorageConfiguration(builder.Configuration);
@@ -18,7 +19,7 @@ builder.Services.AddStorageConfiguration(builder.Configuration);
 // HTTP Client for Gemini AI
 builder.Services.AddHttpClient<GeminiAIService>(client =>
 {
-    client.Timeout = TimeSpan.FromSeconds(30);
+    client.Timeout = TimeSpan.FromSeconds(20);
 });
 
 // Banking Services
@@ -35,13 +36,7 @@ builder.Services.AddScoped<IDocumentService, DocumentService>();
 // AI Support Services
 builder.Services.AddScoped<ITicketService, TicketService>();
 builder.Services.AddScoped<FallbackAIService>();
-var geminiKey = builder.Configuration["GEMINI_API_KEY"];
-if (string.IsNullOrWhiteSpace(geminiKey))
-    geminiKey = builder.Configuration["Gemini:ApiKey"];
-if (string.IsNullOrWhiteSpace(geminiKey))
-    builder.Services.AddScoped<IAIService, FallbackAIService>();
-else
-    builder.Services.AddScoped<IAIService, GeminiAIService>();
+builder.Services.AddScoped<IAIService>(services => services.GetRequiredService<GeminiAIService>());
 
 
 // Framework services
@@ -76,6 +71,7 @@ app.UseCorsConfiguration();
 
 // Authentication & Authorization pipeline
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 // Public Health Check Endpoint
@@ -108,3 +104,5 @@ app.MapGet("/health", async (ApplicationDbContext dbContext, CancellationToken c
 app.MapControllers();
 
 app.Run();
+
+public partial class Program { }

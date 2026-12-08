@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/layout/AppLayout'
 import { ProtectedRoute } from './components/layout/ProtectedRoute'
+import { VerifyEmailPage } from './pages/VerifyEmailPage'
 import { Landing, SignIn } from './pages/PublicPages'
 import { Dashboard, Profile, Products } from './pages/CustomerPages'
 import { ApplicationList, NewApplication, ApplicationDetail } from './pages/ApplicationPages'
@@ -11,8 +12,9 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<Landing />} />
-      <Route path="/login" element={<SignIn />} />
-      <Route path="/register" element={<SignIn register />} />
+      <Route path="/login" element={<SignIn key="login" />} />
+      <Route path="/register" element={<SignIn key="register" register />} />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
 
       <Route element={<ProtectedRoute allowedRoles={['Customer']}><AppLayout /></ProtectedRoute>}>
         <Route path="/dashboard" element={<Dashboard />} />

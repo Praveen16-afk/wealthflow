@@ -1,0 +1,138 @@
+/* Tailwind 4 utilities share the same palette as plain CSS and SVG. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme static {
+  --color-canvas: #fdfbf7;
+  --color-subtle: #f2f5f7;
+  --color-panel: #ffffff;
+  --color-raised: #ffffff;
+  --color-ink: #0b1d3a;
+  --color-secondary: #344861;
+  --color-muted: #516278;
+  --color-line: #dce2e7;
+  --color-field: #ffffff;
+  --color-field-line: #788697;
+  --color-placeholder: #586a7d;
+  --color-hover: #eaf0f4;
+  --color-active: #d9f3ef;
+  --color-brand: #0f766e;
+  --color-brand-hover: #115e59;
+  --color-on-brand: #ffffff;
+  --color-accent: #096c65;
+  --color-focus: #087971;
+  --color-strong: #153e6e;
+  --color-strong-hover: #102a4a;
+  --color-danger-button: #b42339;
+  --color-danger-hover: #921d31;
+  --color-success: #146343;
+  --color-success-soft: #e1f5e9;
+  --color-warning: #85470b;
+  --color-warning-soft: #fff1cf;
+  --color-danger: #ad2036;
+  --color-danger-soft: #ffebed;
+  --color-info: #19558a;
+  --color-info-soft: #e4f1ff;
+  --color-overlay: rgb(7 19 36 / 48%);
+  --shadow-panel: 0 2px 6px rgb(11 29 58 / 5%);
+  --shadow-raised: 0 10px 32px rgb(11 29 58 / 15%);
+}
+
+:root {
+  color-scheme: light;
+  background: var(--color-canvas);
+  --chart-background: var(--color-panel);
+  --chart-label: var(--color-secondary);
+  --chart-grid: var(--color-line);
+  --chart-primary: var(--color-accent);
+  --chart-secondary: var(--color-info);
+  --chart-highlight: var(--color-warning);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-canvas: #0c1624;
+  --color-subtle: #1e3044;
+  --color-panel: #142235;
+  --color-raised: #1c2d42;
+  --color-ink: #edf4fc;
+  --color-secondary: #c9d6e6;
+  --color-muted: #acbed1;
+  --color-line: #34475c;
+  --color-field: #101e30;
+  --color-field-line: #73889e;
+  --color-placeholder: #9daec2;
+  --color-hover: #25394f;
+  --color-active: #123f40;
+  --color-brand: #63d9c7;
+  --color-brand-hover: #8ee6d7;
+  --color-on-brand: #082a2b;
+  --color-accent: #76dfce;
+  --color-focus: #65e0cf;
+  --color-strong: #345d86;
+  --color-strong-hover: #416c95;
+  --color-danger-button: #ba3048;
+  --color-danger-hover: #a9223c;
+  --color-success: #89e4b4;
+  --color-success-soft: #153d35;
+  --color-warning: #ffcf80;
+  --color-warning-soft: #413320;
+  --color-danger: #ff9ea9;
+  --color-danger-soft: #462634;
+  --color-info: #9aceff;
+  --color-info-soft: #193754;
+  --color-overlay: rgb(2 8 16 / 72%);
+  --shadow-panel: 0 2px 8px rgb(0 6 17 / 18%);
+  --shadow-raised: 0 12px 36px rgb(0 6 17 / 42%);
+}
+
+.theme-toggle {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  border: 1px solid var(--color-line);
+  background: var(--color-panel);
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.theme-toggle:hover { background: var(--color-active); border-color: var(--color-accent); }
+.theme-toggle:active { background: var(--color-hover); }
+.theme-toggle svg { grid-area: 1 / 1; }
+.theme-toggle [role="tooltip"] {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  right: 0;
+  width: max-content;
+  padding: .35rem .65rem;
+  border: 1px solid var(--color-line);
+  border-radius: .45rem;
+  background: var(--color-raised);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-raised);
+  font-size: .8125rem;
+  visibility: hidden;
+}
+.theme-toggle:is(:hover, :focus-visible) [role="tooltip"]:not([hidden]) { visibility: visible; }
+[data-theme="light"] .theme-toggle .lucide-moon,
+[data-theme="dark"] .theme-toggle .lucide-sun {
+  opacity: 0;
+  transform: rotate(-35deg) scale(.7);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .theme-toggle { transition: background-color .16s, border-color .16s; }
+  .theme-toggle svg { transition: opacity .16s, transform .16s; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+  }
+}

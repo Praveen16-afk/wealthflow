@@ -36,14 +36,14 @@ export function Modal({
   return (
     <Fragment>
       <div
-        className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 animate-fade-in"
+        className="fixed inset-0 bg-overlay backdrop-blur-sm z-50 animate-fade-in"
         onClick={closeOnOverlayClick ? onClose : undefined}
         aria-hidden="true"
       />
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-slide-in">
         <div
           className={clsx(
-            'w-full bg-white rounded-xl shadow-xl overflow-hidden',
+            'w-full bg-raised rounded-xl shadow-raised overflow-hidden',
             sizeStyles[size]
           )}
           role="dialog"
@@ -52,15 +52,15 @@ export function Modal({
           aria-describedby={description ? 'modal-description' : undefined}
         >
           {(title || showCloseButton) && (
-            <div className="flex items-start justify-between p-4 border-b border-gray-100">
+            <div className="flex items-start justify-between p-4 border-b border-line">
               <div>
                 {title && (
-                  <h2 id="modal-title" className="text-lg font-semibold text-navy-900">
+                  <h2 id="modal-title" className="text-lg font-semibold text-ink">
                     {title}
                   </h2>
                 )}
                 {description && (
-                  <p id="modal-description" className="mt-1 text-sm text-gray-500">
+                  <p id="modal-description" className="mt-1 text-sm text-muted">
                     {description}
                   </p>
                 )}
@@ -68,7 +68,7 @@ export function Modal({
               {showCloseButton && (
                 <button
                   onClick={onClose}
-                  className="p-1 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+                  className="p-1 rounded-lg text-muted hover:text-secondary hover:bg-hover transition-colors"
                   aria-label="Close modal"
                 >
                   <X className="h-5 w-5" />
@@ -111,12 +111,12 @@ export function ConfirmDialog({
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={title} size="sm">
-      <p className="text-gray-600 mb-6">{message}</p>
+      <p className="text-secondary mb-6">{message}</p>
       <div className="flex justify-end gap-3">
         <button
           onClick={onClose}
           disabled={loading}
-          className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+          className="px-4 py-2 text-sm font-medium text-secondary bg-panel border border-field-line rounded-lg hover:bg-hover transition-colors"
         >
           {cancelText}
         </button>
@@ -124,10 +124,10 @@ export function ConfirmDialog({
           onClick={handleConfirm}
           disabled={loading}
           className={clsx(
-            'px-4 py-2 text-sm font-medium text-white rounded-lg transition-colors',
+            'px-4 py-2 text-sm font-medium rounded-lg transition-colors',
             confirmVariant === 'danger'
-              ? 'bg-red-600 hover:bg-red-700'
-              : 'bg-teal-600 hover:bg-teal-700',
+              ? 'bg-danger-button text-white hover:bg-danger-hover'
+              : 'bg-brand text-on-brand hover:bg-brand-hover',
             'disabled:opacity-50 disabled:cursor-not-allowed'
           )}
         >

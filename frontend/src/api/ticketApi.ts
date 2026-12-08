@@ -67,6 +67,7 @@ export interface TicketMessageDto {
 }
 
 export interface AISummaryDto {
+  isLocal: boolean
   id: string
   summary: string
   sentimentLabel: string

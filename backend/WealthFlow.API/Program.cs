@@ -4,6 +4,7 @@ using WealthFlow.API.Middleware;
 using WealthFlow.API.Modules.Banking.Services;
 using WealthFlow.API.Modules.Documents.Services;
 using WealthFlow.API.Modules.AISupport.Services;
+using System.Text.Json.Serialization;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -13,7 +14,7 @@ builder.Services.AddDatabaseConfiguration(builder.Configuration);
 builder.Services.AddAuthConfiguration(builder.Configuration);
 builder.Services.AddVerificationConfiguration(builder.Configuration);
 builder.Services.AddCorsConfiguration(builder.Configuration);
-builder.Services.AddSwaggerConfiguration();
+
 builder.Services.AddStorageConfiguration(builder.Configuration);
 
 // HTTP Client for Gemini AI
@@ -28,9 +29,7 @@ builder.Services.AddScoped<IProductService, ProductService>();
 builder.Services.AddScoped<IApplicationService, ApplicationService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 
-
 // Document Services
-builder.Services.AddScoped<IFileStorageService, LocalFileStorageService>();
 builder.Services.AddScoped<IDocumentService, DocumentService>();
 
 // AI Support Services
@@ -38,11 +37,16 @@ builder.Services.AddScoped<ITicketService, TicketService>();
 builder.Services.AddScoped<FallbackAIService>();
 builder.Services.AddScoped<IAIService>(services => services.GetRequiredService<GeminiAIService>());
 
-
 // Framework services
 builder.Services.AddControllers().AddJsonOptions(options =>
-    options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
-builder.Services.AddHealthChecks();
+    options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.ConfigureHttpJsonOptions(options =>
+        options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    builder.Services.AddOpenApi(OpenApiConfiguration.Configure);
+}
 
 var app = builder.Build();
 
@@ -51,14 +55,12 @@ await SeedData.InitializeAsync(app.Services);
 // Global Exception Handling Middleware
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
-// Swagger UI
-app.UseSwaggerConfiguration(app.Environment);
-
-if (app.Environment.IsDevelopment() || app.Environment.IsStaging())
+if (app.Environment.IsDevelopment())
 {
-    app.MapScalarApiReference(options => options
-        .WithTitle("WealthFlow API Reference")
-        .WithOpenApiRoutePattern("/swagger/{documentName}/swagger.json"));
+    app.MapOpenApi();
+    // Keep the previous document URL working for imported API clients.
+    app.MapOpenApi("/swagger/{documentName}/swagger.json");
+    app.MapScalarApiReference(options => options.WithTitle("WealthFlow API Reference"));
 }
 
 if (!app.Environment.IsDevelopment())
@@ -104,5 +106,3 @@ app.MapGet("/health", async (ApplicationDbContext dbContext, CancellationToken c
 app.MapControllers();
 
 app.Run();
-
-public partial class Program { }

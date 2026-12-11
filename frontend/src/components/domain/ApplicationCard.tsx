@@ -1,21 +1,11 @@
 import { NavLink } from 'react-router-dom'
-import { ArrowRight, Clock, DollarSign, AlertCircle } from 'lucide-react'
-import { clsx } from 'clsx'
+import { ArrowRight, Clock, DollarSign } from 'lucide-react'
 import { ApplicationListDto, ApplicationStatus } from '../../api/applicationApi'
 import { Badge } from '../common/Badge'
 
 interface ApplicationCardProps {
   application: ApplicationListDto
   onClick?: () => void
-}
-
-const statusIcons = {
-  Draft: Clock,
-  Submitted: ArrowRight,
-  UnderReview: AlertCircle,
-  DocumentsRequested: AlertCircle,
-  Approved: DollarSign,
-  Rejected: AlertCircle,
 }
 
 const statusColors: Record<ApplicationStatus, 'default' | 'success' | 'warning' | 'danger' | 'info' | 'neutral'> = {
@@ -28,7 +18,6 @@ const statusColors: Record<ApplicationStatus, 'default' | 'success' | 'warning' 
 }
 
 export function ApplicationCard({ application, onClick }: ApplicationCardProps) {
-  const StatusIcon = statusIcons[application.status]
   const statusVariant = statusColors[application.status]
 
   const formatCurrency = (amount: number) => {

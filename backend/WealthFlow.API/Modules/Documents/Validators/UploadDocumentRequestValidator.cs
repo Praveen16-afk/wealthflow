@@ -6,15 +6,7 @@ namespace WealthFlow.API.Modules.Documents.Validators;
 
 public class UploadDocumentRequestValidator : AbstractValidator<UploadDocumentRequest>
 {
-    private static readonly string[] AllowedContentTypes =
-    {
-        "application/pdf",
-        "image/jpeg",
-        "image/png",
-        "image/jpg"
-    };
-
-    private static readonly long MaxFileSizeBytes = 10 * 1024 * 1024; // 10 MB
+    private const long MaxFileSizeBytes = 10 * 1024 * 1024; // 10 MB
 
     public UploadDocumentRequestValidator()
     {
@@ -24,22 +16,28 @@ public class UploadDocumentRequestValidator : AbstractValidator<UploadDocumentRe
         RuleFor(x => x.DocumentType)
             .IsInEnum().WithMessage("Invalid document type.");
 
-        RuleFor(x => x.File)
+        RuleFor(x => x.File).Cascade(CascadeMode.Stop)
             .NotNull().WithMessage("File is required.")
-            .Must(HaveValidContentType).WithMessage("Invalid file type. Only PDF, JPEG, and PNG files are allowed.")
-            .Must(HaveValidSize).WithMessage("File size must not exceed 10 MB.");
+            .Must(file => file.Length > 0).WithMessage("The file is empty.")
+            .Must(file => file.Length <= MaxFileSizeBytes).WithMessage("File size must not exceed 10 MB.")
+            .MustAsync(MatchesFileTypeAsync).WithMessage("Upload a PDF, JPEG or PNG matching its declared type.");
     }
 
-    private bool HaveValidContentType(IFormFile? file)
+    private static async Task<bool> MatchesFileTypeAsync(IFormFile file, CancellationToken token)
     {
-        if (file == null) return false;
-        return AllowedContentTypes.Contains(file.ContentType.ToLowerInvariant());
-    }
+        byte[] signature = file.ContentType.ToLowerInvariant() switch
+        {
+            "application/pdf" => "%PDF-"u8.ToArray(),
+            "image/jpeg" or "image/jpg" => [0xff, 0xd8, 0xff],
+            "image/png" => [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+            _ => []
+        };
+        if (signature.Length == 0 || file.Length < signature.Length) return false;
 
-    private bool HaveValidSize(IFormFile? file)
-    {
-        if (file == null) return false;
-        return file.Length <= MaxFileSizeBytes;
+        await using var stream = file.OpenReadStream();
+        var header = new byte[signature.Length];
+        await stream.ReadExactlyAsync(header, token);
+        return header.SequenceEqual(signature);
     }
 }
 

@@ -4,65 +4,26 @@ using WealthFlow.API.Common.Models;
 using WealthFlow.API.Data;
 using WealthFlow.API.Data.Entities;
 using WealthFlow.API.Modules.Banking.DTOs;
-using WealthFlow.API.Modules.Banking.Services;
 
 namespace WealthFlow.API.Modules.Banking.Services;
 
 public class NotificationService : INotificationService
 {
     private readonly ApplicationDbContext _dbContext;
-    private readonly ILogger<NotificationService> _logger;
 
-    public NotificationService(ApplicationDbContext dbContext, ILogger<NotificationService> logger)
+    public NotificationService(ApplicationDbContext dbContext) => _dbContext = dbContext;
+
+    public void AddNotification(Guid userId, string title, string? message, string type, Guid referenceId, string referenceType)
     {
-        _dbContext = dbContext;
-        _logger = logger;
-    }
+        // Full review remarks stay on the record. The notification column holds at most 1,000 characters.
+        if (message?.Length > 1000)
+            message = $"{title}. Open the related record to read the full remarks.";
 
-    public async Task<NotificationDto> CreateNotificationAsync(
-        Guid userId,
-        string title,
-        string? message,
-        string type,
-        Guid? referenceId = null,
-        string? referenceType = null,
-        CancellationToken cancellationToken = default)
-    {
-        var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
-        if (user == null)
+        _dbContext.Notifications.Add(new Notification
         {
-            _logger.LogWarning("Attempted to create notification for non-existent user {UserId}", userId);
-            throw new NotFoundException("User not found.");
-        }
-
-        var notification = new Notification
-        {
-            UserId = userId,
-            Title = title,
-            Message = message,
-            Type = type,
-            ReferenceId = referenceId,
-            ReferenceType = referenceType,
-            IsRead = false,
-            CreatedAt = DateTime.UtcNow
-        };
-
-        _dbContext.Notifications.Add(notification);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        _logger.LogInformation("Notification created for user {UserId}: {Title}", userId, title);
-
-        return new NotificationDto(
-            notification.Id,
-            notification.Title,
-            notification.Message,
-            notification.Type,
-            notification.ReferenceId,
-            notification.ReferenceType,
-            notification.IsRead,
-            notification.CreatedAt,
-            notification.ReadAt
-        );
+            UserId = userId, Title = title, Message = message, Type = type,
+            ReferenceId = referenceId, ReferenceType = referenceType, CreatedAt = DateTime.UtcNow
+        });
     }
 
     public async Task<PagedResult<NotificationListDto>> GetNotificationsAsync(

@@ -2,35 +2,27 @@
 
 WealthFlow is a demonstration banking portal. Use synthetic customer profiles, tickets, and KYC files.
 
+See the [project guide](PROJECT_GUIDE.md) for the architecture, configuration, debugging and isolated integration test instructions.
+
 ## Run the reviewer demo
 
 Install Docker with Compose, the .NET 10 SDK, and Node.js 22.12 or newer. Docker supplies PostgreSQL 18. The API and frontend run on the host.
 
-From the repository root in PowerShell, create a PostgreSQL password for the first run. Keep the existing `.env` and password on later runs so they continue to match the initialized database volume.
+Configure [email, Turnstile and OTP verification](PROJECT_GUIDE.md#configuration-and-secrets) before starting the API. From the repository root in PowerShell, start the existing local demonstration database. Compose publishes PostgreSQL on loopback. Its bundled credentials are for synthetic local testing only. Keep existing volumes intact. If an initialized volume uses different credentials, use those original credentials for the API.
 
 ```powershell
-if (-not (Test-Path .env)) {
-    "POSTGRES_PASSWORD=$([Guid]::NewGuid().ToString('N'))" | Set-Content .env
-}
 docker compose up -d --wait postgres
-```
-
-Port 5432 is the default. If that port is already in use, add `POSTGRES_PORT=55432` to `.env` and use the same port in the API connection string below.
-
-In the same terminal, run the API. Staff passwords are used the first time each account is created. Keep them for the demo or reuse passwords from the previous run.
-
-```powershell
-$dbPassword = (Get-Content .env | Where-Object { $_ -like 'POSTGRES_PASSWORD=*' }) -replace '^POSTGRES_PASSWORD=', ''
-$dbPort = (Get-Content .env | Where-Object { $_ -like 'POSTGRES_PORT=*' }) -replace '^POSTGRES_PORT=', ''
-if (-not $dbPort) { $dbPort = 5432 }
-$env:ConnectionStrings__DefaultConnection = "Host=127.0.0.1;Port=$dbPort;Database=wealthflow;Username=wealthflow;Password=$dbPassword"
+$dbUser = docker compose exec -T postgres printenv POSTGRES_USER
+$dbPassword = docker compose exec -T postgres printenv POSTGRES_PASSWORD
+$dbPort = (docker compose port postgres 5432).Split(':')[-1]
+$env:ConnectionStrings__DefaultConnection = "Host=127.0.0.1;Port=$dbPort;Database=wealthflow;Username=$dbUser;Password=$dbPassword"
 $env:JWT_SECRET = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
 $env:ADMIN_PASSWORD = Read-Host 'Choose or re-enter a demo admin password' -MaskInput
 $env:SUPPORT_AGENT_PASSWORD = Read-Host 'Choose or re-enter a demo support password' -MaskInput
 dotnet run --project backend/WealthFlow.API --launch-profile http
 ```
 
-The staff passwords need at least eight characters, with uppercase and lowercase letters, a digit, and a symbol. The API applies the EF migrations and seeds the four demo products at startup. Configure [Brevo, Turnstile, and the OTP secret](docs/email-verification.md) before reviewing registration or application submission. Check [API health](http://localhost:5250/health).
+The staff passwords need at least eight characters, with uppercase and lowercase letters, a digit, and a symbol. The API applies the EF migrations and seeds the four demo products at startup. Check [API health](http://localhost:5250/health).
 
 In a second terminal from the repository root, run:
 
@@ -44,11 +36,12 @@ Open [WealthFlow](http://localhost:5173). Vite forwards browser requests under `
 
 ## Review the assessment workflows
 
-### API reference and Postman automation
+### Scalar and Postman
 
-With the API running in Development, open [Scalar](http://localhost:5250/scalar/v1) for interactive requests or use the [OpenAPI document](http://localhost:5250/swagger/v1/swagger.json) for tooling. Sign in through `/api/auth/login` with the intended role and use the returned access token for protected operations.
+With the API running in Development, open [Scalar](http://localhost:5250/scalar/v1) for interactive requests or use the [OpenAPI document](http://localhost:5250/openapi/v1.json) for tooling. Sign in through `/api/auth/login` with the intended role and use the returned access token for protected operations.
 
-Import the [WealthFlow Verification collection](tests/postman/WealthFlow%20Verification.postman_collection.json) for manual API review. Run requests individually so you can supply a fresh Turnstile token for registration and login and enter the codes delivered to your test inbox. Use a disposable demo database. The [verification setup and integration tests](docs/email-verification.md) cover service configuration and automated verification with mocked providers.
+Import the OpenAPI URL into Postman to generate requests. The previous JSON address still works in Development. Scalar is the only documentation UI. For registration and login, supply a fresh Turnstile token. Enter OTPs from your test inbox. For automated checks, use the [integration test instructions](PROJECT_GUIDE.md#verification).
+
 ### Manual browser review
 
 1. Register a customer account, confirm the email code, sign in with Turnstile, and save a synthetic profile.
@@ -70,6 +63,6 @@ Set the Gemini key for the API through .NET user secrets in development:
 
 Restart the API after configuring the key. A deployment can inject `GEMINI_API_KEY` directly into the API process. Docker Compose's `.env` does not configure a separately launched API. The API tries `gemini-3.1-flash-lite` first and `gemini-3.5-flash-lite` once if the first model times out, is unavailable, or returns incomplete analysis. Override these with `GEMINI_MODEL` and `GEMINI_BACKUP_MODEL` or `Gemini:Model` and `Gemini:BackupModel`. Set `Gemini:BackupModel` to an empty string to disable the second attempt. Each model has a 20-second timeout. Authentication and quota errors go directly to local guidance.
 
-The assistant uses synthetic support policies and the ticket conversation. Keep all submissions synthetic. When Gemini is unavailable, the ticket page labels a temporary local excerpt, keyword estimate, reply template and category policy. Reopening the ticket restores the last successful Gemini analysis. Staff must review drafts before sending them.
+Open a ticket as support staff to see up to three actions. **Generate ticket analysis** asks Gemini for a summary, sentiment, a draft reply and the customer's intent in one request. C# selects actions using the ticket owner's banking records and synthetic policies. A provider failure leaves local guidance available. The agent reviews each recommendation. See the [rules and reviewer walkthrough](docs/architecture.md#rule-based-ticket-advice).
 
 Docker Compose covers local reviewer setup. The assessment's AWS/Azure deployment requirement is a separate cloud deliverable.

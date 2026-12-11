@@ -1,32 +1,26 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { isAxiosError } from 'axios'
 import { Link } from 'react-router-dom'
 import { profileApi } from '../api/profileApi'
 import { productApi } from '../api/productApi'
-import { notificationApi } from '../api/notificationApi'
 import { useNotifications } from '../hooks/useNotifications'
 import { Feedback, Page } from './Page'
 import { requireData, useAction, usePageData } from './pageState'
 
 export function Dashboard() {
-  const { fetchUnreadCount, fetchNotifications } = useNotifications()
-  const load = useCallback(async () => requireData(await notificationApi.getNotifications()).items, [])
-  const state = usePageData(load)
+  const { notifications, loading, error, fetchNotifications, markAsRead } = useNotifications()
   const action = useAction()
+  useEffect(() => { void fetchNotifications() }, [fetchNotifications])
 
   return <Page title="Customer dashboard">
     <div className="actions"><Link to="/products">Browse products</Link><Link to="/applications">Track applications</Link><Link to="/profile">Manage profile</Link></div>
     <section className="panel">
       <h2>Notifications</h2>
-      <Feedback {...state} error={action.error || state.error} message={action.message} />
-      {state.data?.length === 0 && <p>No notifications yet.</p>}
-      <ul className="records">{state.data?.map(item => <li key={item.id}>
+      <Feedback loading={loading} error={action.error || error} />
+      {!loading && !error && notifications.length === 0 && <p>No notifications yet.</p>}
+      <ul className="records">{notifications.map(item => <li key={item.id}>
         <strong>{item.title}</strong>
-        {!item.isRead && <button disabled={action.busy} onClick={() => void action.run(async () => {
-          await notificationApi.markAsRead(item.id)
-          await Promise.all([fetchUnreadCount(), fetchNotifications()])
-          state.reload()
-        })}>Mark read</button>}
+        {!item.isRead && <button disabled={action.busy} onClick={() => void action.run(() => markAsRead(item.id))}>Mark read</button>}
       </li>)}</ul>
     </section>
   </Page>

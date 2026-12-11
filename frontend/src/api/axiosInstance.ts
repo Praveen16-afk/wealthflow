@@ -10,6 +10,17 @@ export const axiosInstance = axios.create({
   withCredentials: true,
 })
 
+export function clearSession() {
+  localStorage.removeItem('accessToken')
+  localStorage.removeItem('refreshToken')
+  localStorage.removeItem('user')
+}
+
+export function storeTokens(accessToken: string, refreshToken: string) {
+  localStorage.setItem('accessToken', accessToken)
+  localStorage.setItem('refreshToken', refreshToken)
+}
+
 let isRefreshing = false
 let failedQueue: Array<{
   resolve: (value: unknown) => void
@@ -70,8 +81,7 @@ axiosInstance.interceptors.response.use(
 
         const { accessToken, refreshToken: newRefreshToken } = response.data.data
 
-        localStorage.setItem('accessToken', accessToken)
-        localStorage.setItem('refreshToken', newRefreshToken)
+        storeTokens(accessToken, newRefreshToken)
 
         originalRequest.headers.Authorization = `Bearer ${accessToken}`
 
@@ -79,9 +89,7 @@ axiosInstance.interceptors.response.use(
         return axiosInstance(originalRequest)
       } catch (refreshError) {
         processQueue(refreshError as Error, null)
-        localStorage.removeItem('accessToken')
-        localStorage.removeItem('refreshToken')
-        localStorage.removeItem('user')
+        clearSession()
         window.location.href = '/login'
         return Promise.reject(refreshError)
       } finally {

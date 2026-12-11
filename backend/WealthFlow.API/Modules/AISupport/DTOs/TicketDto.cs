@@ -67,7 +67,8 @@ public record AISummaryDto(
     string? SuggestedResponse,
     DateTime GeneratedAt,
     IReadOnlyList<NextBestActionDto> NextBestActions,
-    bool IsLocal = false
+    bool IsLocal = false,
+    bool IsOutdated = false
 );
 
 public record NextBestActionDto(
@@ -75,7 +76,10 @@ public record NextBestActionDto(
     int SortOrder,
     string Action,
     string? Reason,
-    string Priority
+    string Priority,
+    string Code,
+    string Policy,
+    string Source
 );
 
 public record SentimentAnalysisDto(

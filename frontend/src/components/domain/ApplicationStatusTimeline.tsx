@@ -1,4 +1,4 @@
-import { CheckCircle, Clock, AlertCircle, XCircle, UserCircle } from 'lucide-react'
+import { CheckCircle, Clock, AlertCircle, XCircle } from 'lucide-react'
 import { clsx } from 'clsx'
 import { ApplicationStatusHistoryDto, ApplicationStatus } from '../../api/applicationApi'
 
@@ -37,11 +37,10 @@ export function ApplicationStatusTimeline({ history, currentStatus }: Applicatio
       <div className="relative">
         <div className="absolute left-6 top-0 bottom-0 w-0.5 bg-line" aria-hidden="true" />
         <div className="space-y-6">
-          {allStatuses.map((status, index) => {
+          {allStatuses.map(status => {
             const config = statusConfig[status]
             const isCompleted = uniqueCompleted.includes(status)
             const isCurrent = status === currentStatus && !['Approved', 'Rejected'].includes(currentStatus)
-            const isLast = index === allStatuses.length - 1
 
             const historyEntry = history.find(h => h.toStatus === status)
             const isDraft = status === 'Draft'

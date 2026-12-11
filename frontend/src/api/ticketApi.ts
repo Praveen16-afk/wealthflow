@@ -3,7 +3,7 @@ import axiosInstance from './axiosInstance'
 export type TicketStatus = 'Open' | 'InProgress' | 'Resolved' | 'Closed'
 export type TicketCategory = 'AccountIssues' | 'KYCIssues' | 'ApplicationIssues' | 'PaymentIssues' | 'InvestmentQueries' | 'GeneralSupport'
 export type TicketPriority = 'Low' | 'Medium' | 'High' | 'Critical'
-export type Sentiment = 'Positive' | 'Neutral' | 'Negative' | 'Urgent'
+export type Sentiment = 'Unavailable' | 'Positive' | 'Neutral' | 'Negative' | 'Mixed' | 'Urgent'
 
 export interface TicketDto {
   id: string
@@ -68,6 +68,7 @@ export interface TicketMessageDto {
 
 export interface AISummaryDto {
   isLocal: boolean
+  isOutdated?: boolean
   id: string
   summary: string
   sentimentLabel: string
@@ -78,6 +79,9 @@ export interface AISummaryDto {
 }
 
 export interface NextBestActionDto {
+  code: string
+  policy: string
+  source: string
   id: string
   sortOrder: number
   action: string

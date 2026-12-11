@@ -1,4 +1,4 @@
-import { TableHTMLAttributes, forwardRef } from 'react'
+import { TableHTMLAttributes } from 'react'
 import { clsx } from 'clsx'
 
 interface Column<T> {

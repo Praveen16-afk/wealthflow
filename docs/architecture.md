@@ -1,5 +1,7 @@
 # WealthFlow — Architecture & Implementation Plan (v3)
 
+> This document includes historical design proposals. See the [project guide](../PROJECT_GUIDE.md) for the implemented behavior. Submitted applications are read-only for customers. Staff resume review after a document request. The current build uses local private storage, native OpenAPI and Scalar in Development. Cloud deployment remains separate.
+
 ## 1. System Architecture
 
 ### Overview
@@ -556,7 +558,7 @@ WealthFlow/
 │       │   ├── AuthConfiguration.cs
 │       │   ├── CorsConfiguration.cs
 │       │   ├── DatabaseConfiguration.cs
-│       │   ├── SwaggerConfiguration.cs
+│       │   ├── OpenApiConfiguration.cs
 │       │   └── StorageConfiguration.cs        # Registers IFileStorageService (Local or S3)
 │       │
 │       ├── Middleware/
@@ -1148,7 +1150,7 @@ wealthflow-client/
   - Local development setup instructions (runs fully offline with local PostgreSQL and `LocalFileStorageService`)
   - Environment variables reference (`.env.example`)
   - How to run tests
-  - API documentation (Swagger at `/swagger`)
+  - API documentation (Scalar at `/scalar/v1` in Development)
   - Free-tier deployment instructions
   - Deployed URLs (if still active)
 - Document key architecture decisions and trade-offs
@@ -1220,3 +1222,49 @@ wealthflow-client/
 | 11 | Test folder restructured into `Unit/` and `Integration/` | Separation of test types |
 | 12 | Unit tests distributed across days instead of all on Day 9 | Avoids late-stage crunch |
 | 13–15 | Structural consistency fixes for Guid-based Identity | Type consistency across all entities |
+
+
+## Rule-based ticket advice
+
+WealthFlow uses synthetic demonstration policies. Recommendations are staff drafts. They do not change tickets, send messages, verify KYC, or decide applications.
+
+### Data and permissions
+
+The existing Admin and SupportAgent ticket permissions gate the assistant. Customers see only their own tickets and never receive the staff analysis. Support staff see derived guidance for the ticket owner. Application review and access to private files retain their existing permissions.
+
+The lookup uses the customer's subject, description and messages, excluding AI drafts. A reference must belong to that customer. An exact catalog name or code can narrow the match. A case question with one matching application can use that record. Conflicting products, multiple references, unknown references and ambiguous matches require clarification. Pure catalog questions can be answered without opening an application. Only the matching application's stage, relevant customer-visible history and document type and verification facts influence the guidance. No file is opened. An earlier unresolved ticket must belong to the same customer and match the subject and category.
+
+### Rules
+
+Each recommendation has a code, reason, priority, source and synthetic policy key. The service returns up to three distinct actions.
+
+| Situation | Action |
+| --- | --- |
+| Transfer or refund issue | Investigate the transfer through official payments support (`PAYMENT_REVIEW`) or verify the refund and any reversal (`REFUND_REVIEW`). |
+| Possible fraud or access problem | Refer suspected misuse for critical security review (`SECURITY_REVIEW`) or guide secure account recovery (`ACCOUNT_HELP`). |
+| Application or KYC question | Report the verified stage (`STATUS_<stage>`). Name requested missing files, pending verification or rejected copies. For a filed application, consult the reviewing admin. |
+| Product enquiry | Quote the matched catalog terms or ask which product the customer means. |
+| Repeated or resolved complaint | Escalate verified unresolved repeat reports, or confirm a reported resolution. |
+| Ambiguous case | Request the application reference or one piece of clarifying information. |
+
+Terminal applications suppress document replacement guidance. A verified copy takes precedence over pending and rejected copies of the same type. The database has document types and free-text eligibility requirements, with no mandatory per-product checklist. The assistant cannot infer a missing mandatory file from an empty upload list. It treats named items in the current admin request as leads to confirm. There is no configured review SLA. Submitted applications are read-only and the resubmission service rejects customer resubmission. These constraints rule out invented deadlines, automatic eligibility decisions and customer resubmission advice.
+
+### Gemini, validation and storage
+
+1. `GeminiAIService.GenerateSummaryAsync` sends one JSON-schema request for summary, customer sentiment, its explanation and a complete draft. The interface, API routes and response DTOs stay the same.
+2. `TicketConversation` preserves the wording and order of the last 20 non-draft turns and includes the latest customer turn separately. Each field is bounded. Known profile values, identifiers and credential disclosures are withheld. Use synthetic data only. Agent replies provide context for the summary. Only the customer supplies sentiment evidence.
+3. The same response can include a validated primary intent, secondary issue, resolution and clarification flags, and a requested duration. The backend checks the duration against the customer’s message. Rules select the actions and priorities. Missing or invalid intent triggers local guidance while valid text outputs remain available.
+4. `SavedAnalysis` rechecks the ticket and verified facts while serializing competing saves in PostgreSQL. Reopening recomputes actions from the saved intent and current facts. A changed policy prompts review of the current demo guidance. New messages mark the analysis outdated. A change in verified facts hides the old draft while retaining saved sentiment.
+5. Missing keys, invalid output and provider failures leave AI text unavailable. Staff can still see local NBA guidance. Nothing sends a draft or executes an action automatically.
+
+The catalog and owner-scoped PostgreSQL lookups supply the facts for recommendations. To add a supported scenario, update the approved intent list and its rule in `NextBestActionService`, reference the relevant synthetic policy and test matching and ambiguous cases.
+
+### Reviewer walkthrough
+
+1. Use synthetic accounts. Create drafts for two products and note their references. Open a ticket asking for application status without identifying a product.
+2. As support staff, open the ticket. Expect ASK_REFERENCE before any Gemini call. Add the intended reference as the customer and reload the ticket. Expect STATUS_Draft.
+3. Upload a synthetic file while the application is editable. Submit with email verification. Start review as admin. Refresh the ticket to see the recorded stage and pending verification. Reject a file as blurry and check the admin referral. Verify it and check that the replacement suggestion disappears.
+4. Ask about a named product's eligibility, rate and fees. Compare the reply with the catalog. Ask about suspicious activity to demonstrate critical security review. Never enter real credentials.
+5. Generate analysis with a configured Gemini key to inspect the source labels. Reopen the ticket to verify persistence. With no key the staff page still shows local recommendations. Check the customer view for absence of staff suggestions.
+
+Run `dotnet test backend/WealthFlow.slnx -c Release`. The PostgreSQL API test requires `WEALTHFLOW_TEST_POSTGRES` pointing to a fresh disposable loopback database named `wealthflow_nba_test_<lowercase letters or digits>`. The test migrates and populates that database. Never point it at a shared database. Without this setting the integration test is skipped. Gemini is mocked by default. Set `WEALTHFLOW_TEST_GEMINI_KEY` only for an opt-in run of `GeminiUnderstandsSixSyntheticCustomerConversations` against that disposable database. The test runs six combined conversations and standalone refund and fraud enquiries against Gemini and may consume quota. Build the UI with `npm run build` from `frontend`.

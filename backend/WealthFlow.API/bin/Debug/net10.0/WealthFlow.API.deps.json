@@ -12,10 +12,10 @@
           "MailKit": "5.0.0",
           "Microsoft.AspNetCore.Authentication.JwtBearer": "10.0.0",
           "Microsoft.AspNetCore.Identity.EntityFrameworkCore": "10.0.0",
+          "Microsoft.AspNetCore.OpenApi": "10.0.15",
           "Microsoft.EntityFrameworkCore.Design": "10.0.0",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "10.0.2",
-          "Scalar.AspNetCore": "3.4.3",
-          "Swashbuckle.AspNetCore": "7.3.2"
+          "Scalar.AspNetCore": "3.4.3"
         },
         "runtime": {
           "WealthFlow.API.dll": {}
@@ -78,6 +78,17 @@
           "lib/net10.0/Microsoft.AspNetCore.Identity.EntityFrameworkCore.dll": {
             "assemblyVersion": "10.0.0.0",
             "fileVersion": "10.0.25.52411"
+          }
+        }
+      },
+      "Microsoft.AspNetCore.OpenApi/10.0.15": {
+        "dependencies": {
+          "Microsoft.OpenApi": "2.13.0"
+        },
+        "runtime": {
+          "lib/net10.0/Microsoft.AspNetCore.OpenApi.dll": {
+            "assemblyVersion": "10.0.15.0",
+            "fileVersion": "10.0.1526.53008"
           }
         }
       },
@@ -547,11 +558,11 @@
           }
         }
       },
-      "Microsoft.OpenApi/1.6.22": {
+      "Microsoft.OpenApi/2.13.0": {
         "runtime": {
-          "lib/netstandard2.0/Microsoft.OpenApi.dll": {
-            "assemblyVersion": "1.6.22.0",
-            "fileVersion": "1.6.22.0"
+          "lib/net8.0/Microsoft.OpenApi.dll": {
+            "assemblyVersion": "2.13.0.0",
+            "fileVersion": "2.13.0.0"
           }
         }
       },
@@ -608,43 +619,6 @@
           "lib/net10.0/Scalar.AspNetCore.dll": {
             "assemblyVersion": "3.4.3.0",
             "fileVersion": "3.4.3.0"
-          }
-        }
-      },
-      "Swashbuckle.AspNetCore/7.3.2": {
-        "dependencies": {
-          "Swashbuckle.AspNetCore.Swagger": "7.3.2",
-          "Swashbuckle.AspNetCore.SwaggerGen": "7.3.2",
-          "Swashbuckle.AspNetCore.SwaggerUI": "7.3.2"
-        }
-      },
-      "Swashbuckle.AspNetCore.Swagger/7.3.2": {
-        "dependencies": {
-          "Microsoft.OpenApi": "1.6.22"
-        },
-        "runtime": {
-          "lib/net9.0/Swashbuckle.AspNetCore.Swagger.dll": {
-            "assemblyVersion": "7.3.2.0",
-            "fileVersion": "7.3.2.1170"
-          }
-        }
-      },
-      "Swashbuckle.AspNetCore.SwaggerGen/7.3.2": {
-        "dependencies": {
-          "Swashbuckle.AspNetCore.Swagger": "7.3.2"
-        },
-        "runtime": {
-          "lib/net9.0/Swashbuckle.AspNetCore.SwaggerGen.dll": {
-            "assemblyVersion": "7.3.2.0",
-            "fileVersion": "7.3.2.1170"
-          }
-        }
-      },
-      "Swashbuckle.AspNetCore.SwaggerUI/7.3.2": {
-        "runtime": {
-          "lib/net9.0/Swashbuckle.AspNetCore.SwaggerUI.dll": {
-            "assemblyVersion": "7.3.2.0",
-            "fileVersion": "7.3.2.1170"
           }
         }
       },
@@ -851,6 +825,13 @@
       "path": "microsoft.aspnetcore.identity.entityframeworkcore/10.0.0",
       "hashPath": "microsoft.aspnetcore.identity.entityframeworkcore.10.0.0.nupkg.sha512"
     },
+    "Microsoft.AspNetCore.OpenApi/10.0.15": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-pptFDPMWyPDDtt68s/HsvLYeHJ0WQtntjyve6ztp/5MrLOEzdZvafYIyWSeErtexIGaB8XGYCnnUK8T/Vn4MwQ==",
+      "path": "microsoft.aspnetcore.openapi/10.0.15",
+      "hashPath": "microsoft.aspnetcore.openapi.10.0.15.nupkg.sha512"
+    },
     "Microsoft.Build/17.7.2": {
       "type": "package",
       "serviceable": true,
@@ -998,12 +979,12 @@
       "path": "microsoft.net.stringtools/17.14.28",
       "hashPath": "microsoft.net.stringtools.17.14.28.nupkg.sha512"
     },
-    "Microsoft.OpenApi/1.6.22": {
+    "Microsoft.OpenApi/2.13.0": {
       "type": "package",
       "serviceable": true,
-      "sha512": "sha512-aBvunmrdu/x+4CaA/UP1Jx4xWGwk4kymhoIRnn2Vp+zi5/KOPQJ9EkSXHRUr01WcGKtYl3Au7XfkPJbU1G2sjQ==",
-      "path": "microsoft.openapi/1.6.22",
-      "hashPath": "microsoft.openapi.1.6.22.nupkg.sha512"
+      "sha512": "sha512-wavlgBYnn7uU/ZGhFHNl0UlDOlwz+6KRduKkqdCCbfxxANaQ1rmBpETVGdwXanAM6twQOxsvI3CBEGF4OScbeQ==",
+      "path": "microsoft.openapi/2.13.0",
+      "hashPath": "microsoft.openapi.2.13.0.nupkg.sha512"
     },
     "MimeKit.Core/5.0.0": {
       "type": "package",
@@ -1046,34 +1027,6 @@
       "sha512": "sha512-W5RMEh/lRMaxhR3TYccxcH0yLNnKwQGF9q8ijB2DDVH/iv5vfjPSo777RUyhnHgCks6SE/li/iXX5ubezlqJ9Q==",
       "path": "scalar.aspnetcore/3.4.3",
       "hashPath": "scalar.aspnetcore.3.4.3.nupkg.sha512"
-    },
-    "Swashbuckle.AspNetCore/7.3.2": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-WEkW7Cl8bexT75eURuqrqM/TQx+ftWKOWlCHzmw3Fl3oAmxiBO/lDVOuuqZsaBCHQIBcZxA6BbyiG5dv2mD2tw==",
-      "path": "swashbuckle.aspnetcore/7.3.2",
-      "hashPath": "swashbuckle.aspnetcore.7.3.2.nupkg.sha512"
-    },
-    "Swashbuckle.AspNetCore.Swagger/7.3.2": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-39Z2N3cLHDcDinu2IW5IaQO9wGPKTbc+vKbjIT/6gN3jFYypWY5U3O8i7Y9rmYDgxkm6niICnkcFZ3hEvikIHA==",
-      "path": "swashbuckle.aspnetcore.swagger/7.3.2",
-      "hashPath": "swashbuckle.aspnetcore.swagger.7.3.2.nupkg.sha512"
-    },
-    "Swashbuckle.AspNetCore.SwaggerGen/7.3.2": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-x5famjpcgazpT/8eEIlpSYSTZDq6ojMARhuJgj6O67Uk+Yb1DdDM5yikdL7GK1pMk5rYBETUCRWYP6rp+vHnlA==",
-      "path": "swashbuckle.aspnetcore.swaggergen/7.3.2",
-      "hashPath": "swashbuckle.aspnetcore.swaggergen.7.3.2.nupkg.sha512"
-    },
-    "Swashbuckle.AspNetCore.SwaggerUI/7.3.2": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-SNQuFjYin9KhkoCSVOD5/Y4VEyAjKBDeZkIqqY6x+oI21HMKzzVkeJA9V7tWFXf5df4m/+pTIlbKO7g5W9UroQ==",
-      "path": "swashbuckle.aspnetcore.swaggerui/7.3.2",
-      "hashPath": "swashbuckle.aspnetcore.swaggerui.7.3.2.nupkg.sha512"
     },
     "System.CodeDom/9.0.0": {
       "type": "package",

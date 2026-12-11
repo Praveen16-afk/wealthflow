@@ -63,7 +63,7 @@ public class AIAssistantController : ControllerBase
 
     private async Task<IActionResult> RunAsync<T>(Guid ticketId, Func<IAIService, Task<T>> generate, CancellationToken token)
     {
-        await _ticketService.GetTicketAsync(GetUserId(), true, ticketId, token);
+        await _ticketService.EnsureTicketAccessAsync(GetUserId(), true, ticketId, token);
         try
         {
             return Ok(ApiResponse<T>.SuccessResult(await generate(_aiService)));

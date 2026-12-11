@@ -75,7 +75,6 @@ public class DocumentService : IDocumentService
 
         // Upload to storage
         using var fileStream = request.File.OpenReadStream();
-        await _fileStorage.UploadAsync(fileStream, safeFileName, request.File.ContentType, storageKey, cancellationToken);
 
         // Create document record
         var document = new Document
@@ -97,11 +96,21 @@ public class DocumentService : IDocumentService
         _dbContext.Documents.Add(document);
         try
         {
+            await _fileStorage.UploadAsync(fileStream, safeFileName, request.File.ContentType, storageKey, cancellationToken);
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateConcurrencyException)
+        catch
         {
-            await _fileStorage.DeleteAsync(storageKey, CancellationToken.None);
+            // A lost connection can leave the commit outcome unknown. Never delete a referenced file.
+            try
+            {
+                if (!await _dbContext.Documents.AnyAsync(d => d.Id == documentId, CancellationToken.None))
+                    await _fileStorage.DeleteAsync(storageKey, CancellationToken.None);
+            }
+            catch (Exception cleanupError)
+            {
+                _logger.LogWarning(cleanupError, "Check storage for document {DocumentId} after a failed upload.", documentId);
+            }
             throw;
         }
 
@@ -196,8 +205,6 @@ public class DocumentService : IDocumentService
         document.VerifiedByUserId = adminUserId;
         document.VerifiedAt = DateTime.UtcNow;
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
         // Create notification for customer
         var notificationTitle = request.VerificationStatus == DocumentVerificationStatus.Verified
             ? "Document Verified"
@@ -211,15 +218,15 @@ public class DocumentService : IDocumentService
             ? "DocumentVerified"
             : "DocumentRejected";
 
-        await _notificationService.CreateNotificationAsync(
+        _notificationService.AddNotification(
             document.CustomerProfile.UserId,
             notificationTitle,
             notificationMessage,
             notificationType,
             document.Id,
-            "Document",
-            cancellationToken
+            "Document"
         );
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation("Document {DocumentId} {Status} by admin {AdminUserId}", documentId, request.VerificationStatus, adminUserId);
 

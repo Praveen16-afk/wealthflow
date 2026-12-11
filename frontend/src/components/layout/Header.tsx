@@ -4,7 +4,7 @@ import { useNotifications } from '../../hooks/useNotifications'
 import { Bell, User, Menu, ChevronDown, LogOut } from 'lucide-react'
 import { clsx } from 'clsx'
 import { useState, useRef, useEffect } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink } from 'react-router-dom'
 
 interface HeaderProps {
   onMenuClick?: () => void
@@ -13,8 +13,7 @@ interface HeaderProps {
 
 export function Header({ onMenuClick, sidebarCollapsed = false }: HeaderProps) {
   const { user, logout } = useAuth()
-  const { notifications, unreadCount, markAsRead, markAllAsRead, fetchNotifications } = useNotifications()
-  const navigate = useNavigate()
+  const { notifications, unreadCount, loading, error, markAsRead, markAllAsRead, fetchNotifications } = useNotifications()
   const [showNotifications, setShowNotifications] = useState(false)
   const [showUserMenu, setShowUserMenu] = useState(false)
   const notificationRef = useRef<HTMLDivElement>(null)
@@ -97,12 +96,13 @@ export function Header({ onMenuClick, sidebarCollapsed = false }: HeaderProps) {
                 )}
               </div>
               <div className="max-h-96 overflow-y-auto">
-                {notifications.length === 0 ? (
+                {error && <p role="alert" className="p-3 text-sm">{error}</p>}
+                {notifications.length === 0 && !error ? (
                   <div className="p-6 text-center text-muted text-sm">
-                    No notifications
+                    {loading ? 'Loading notifications…' : 'No notifications'}
                   </div>
                 ) : (
-                  notifications.map((notification) => (
+                  notifications.slice(0, 10).map((notification) => (
                     <button
                       key={notification.id}
                       onClick={() => handleNotificationClick(notification)}

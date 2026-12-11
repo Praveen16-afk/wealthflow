@@ -164,14 +164,14 @@ public class AuthService : IAuthService
         var user = await _userManager.FindByEmailAsync(request.Email);
         if (user == null)
         {
-            _logger.LogWarning("Failed login attempt for email {Email}", request.Email);
+            _logger.LogWarning("Failed login attempt.");
             throw new UnauthorizedException("Invalid email or password.");
         }
 
         if (!await _userManager.CheckPasswordAsync(user, request.Password))
         {
             await _userManager.AccessFailedAsync(user);
-            _logger.LogWarning("Failed login attempt for email {Email}", request.Email);
+            _logger.LogWarning("Failed login attempt.");
 
             if (await _userManager.IsLockedOutAsync(user))
             {
@@ -183,7 +183,7 @@ public class AuthService : IAuthService
 
         if (await _userManager.IsLockedOutAsync(user))
         {
-            _logger.LogWarning("Login rejected for locked out account {Email}", request.Email);
+            _logger.LogWarning("Login rejected for locked out account.");
             throw new UnauthorizedException("Account is temporarily locked. Please try again later.");
         }
 
@@ -249,7 +249,7 @@ public class AuthService : IAuthService
 
         var incomingHash = _tokenService.HashToken(request.RefreshToken);
 
-        var existingToken = await _dbContext.RefreshTokens
+        var existingToken = await _dbContext.RefreshTokens.AsNoTracking()
             .Include(r => r.User)
             .FirstOrDefaultAsync(r => r.TokenHash == incomingHash, cancellationToken);
 
@@ -262,7 +262,6 @@ public class AuthService : IAuthService
         if (existingToken.IsRevoked)
         {
             _logger.LogWarning("Revoked refresh token presented for user {UserId}. Possible replay attack.", existingToken.UserId);
-            // Revoke all descendant tokens as a safeguard
             throw new UnauthorizedException("Refresh token has been revoked.");
         }
 
@@ -279,10 +278,6 @@ public class AuthService : IAuthService
 
         // Rotate token: revoke old token and record replacement
         var (newRawToken, newTokenHash, newRefreshExpires) = _tokenService.GenerateRefreshToken();
-        existingToken.RevokedAtUtc = DateTime.UtcNow;
-        existingToken.ReasonRevoked = "Replaced by new token during refresh";
-        existingToken.ReplacedByTokenHash = newTokenHash;
-
         var newRefreshToken = new RefreshToken
         {
             UserId = user.Id,
@@ -292,7 +287,23 @@ public class AuthService : IAuthService
         };
 
         _dbContext.RefreshTokens.Add(newRefreshToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        // Only one request may claim the old token. Roll back the claim if inserting its replacement fails.
+        var strategy = _dbContext.Database.CreateExecutionStrategy();
+        await strategy.ExecuteInTransactionAsync(async token =>
+        {
+            var now = DateTime.UtcNow;
+            var claimed = await _dbContext.RefreshTokens
+                .Where(t => t.Id == existingToken.Id && t.RevokedAtUtc == null && t.ExpiresAtUtc > now)
+                .ExecuteUpdateAsync(update => update
+                    .SetProperty(t => t.RevokedAtUtc, now)
+                    .SetProperty(t => t.ReasonRevoked, "Replaced by new token during refresh")
+                    .SetProperty(t => t.ReplacedByTokenHash, newTokenHash), token);
+            if (claimed != 1)
+                throw new UnauthorizedException("Refresh token has been revoked.");
+
+            await _dbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, token);
+        }, token => _dbContext.RefreshTokens.AnyAsync(t => t.Id == newRefreshToken.Id, token), cancellationToken);
+        _dbContext.ChangeTracker.AcceptAllChanges();
 
         var (accessToken, accessExpires) = _tokenService.GenerateAccessToken(user, roles);
 

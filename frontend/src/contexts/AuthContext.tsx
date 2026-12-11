@@ -1,3 +1,4 @@
+import { clearSession, storeTokens } from '../api/axiosInstance'
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 import { authApi } from '../api/authApi'
 import type { SignInRole } from '../api/authApi'
@@ -41,9 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         setUser(JSON.parse(storedUser))
       } catch {
-        localStorage.removeItem('user')
-        localStorage.removeItem('accessToken')
-        localStorage.removeItem('refreshToken')
+        clearSession()
         setAccessToken(null)
         setRefreshToken(null)
       }
@@ -55,8 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const response = await authApi.login({ email, password, role, captchaToken })
     if (response.success && response.data) {
       const { accessToken, refreshToken, ...userData } = response.data
-      localStorage.setItem('accessToken', accessToken)
-      localStorage.setItem('refreshToken', refreshToken)
+      storeTokens(accessToken, refreshToken)
       localStorage.setItem('user', JSON.stringify(userData))
       setAccessToken(accessToken)
       setRefreshToken(refreshToken)
@@ -72,9 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore errors on logout
     } finally {
-      localStorage.removeItem('accessToken')
-      localStorage.removeItem('refreshToken')
-      localStorage.removeItem('user')
+      clearSession()
       setAccessToken(null)
       setRefreshToken(null)
       setUser(null)

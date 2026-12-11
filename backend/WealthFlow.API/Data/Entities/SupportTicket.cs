@@ -22,7 +22,7 @@ public class SupportTicket
 
     public TicketCategory Category { get; set; } = TicketCategory.GeneralSupport;
     public TicketPriority Priority { get; set; } = TicketPriority.Medium;
-    public Sentiment Sentiment { get; set; } = Sentiment.Neutral;
+    public Sentiment Sentiment { get; set; } = Sentiment.Unavailable;
     public TicketStatus Status { get; set; } = TicketStatus.Open;
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

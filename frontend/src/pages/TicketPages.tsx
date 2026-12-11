@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { aiApi } from '../api/aiApi'
 import { ticketApi } from '../api/ticketApi'
@@ -72,12 +72,21 @@ export function TicketDetail({ staff = false }: { staff?: boolean }) {
   const load = useCallback(async () => requireData(await ticketApi.getTicket(id)), [id])
   const state = usePageData(load)
   const action = useAction()
-  const [result, setResult] = useState<{ ticketId: string; data: AISummaryDto; message: string } | null>(null)
+  const [result, setResult] = useState<{ ticketId: string; revision: string; data: AISummaryDto; message: string } | null>(null)
   const ticket = state.data
+  const revision = `${ticket?.updatedAt}-${ticket?.messages.length}-${ticket?.status}`
+  const { reload } = state
+  useEffect(() => {
+    if (!staff) return
+    const timer = window.setInterval(() => { if (!document.hidden) reload() }, 30000)
+    window.addEventListener('focus', reload)
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', reload) }
+  }, [staff, reload])
 
   if (ticket?.id !== id || !user) return <Page title="Support ticket"><Feedback {...state} /></Page>
 
-  const analysis = result?.ticketId === id ? result.data : ticket.aiSummary
+  const latest = result?.ticketId === id && result.revision === revision ? result : null
+  const analysis = latest?.data.isLocal ? latest.data : ticket.aiSummary
   const nextStatuses = ticket.status === 'Closed' ? [] :
     (['Open', 'InProgress', 'Resolved', 'Closed'] as const).filter(value => value !== ticket.status)
   return <Page title={ticket.subject}>
@@ -92,6 +101,7 @@ export function TicketDetail({ staff = false }: { staff?: boolean }) {
         const status = String(new FormData(event.currentTarget).get('status')) as TicketStatus
         void action.run(async () => {
           await ticketApi.updateTicketStatus(id, { status })
+          setResult(null)
           state.reload()
         }, 'Ticket status saved.')
       }}>
@@ -102,29 +112,34 @@ export function TicketDetail({ staff = false }: { staff?: boolean }) {
         <button disabled={action.busy}>Update status</button>
       </form>
     </section>}
-    <TicketThread ticketId={id} currentUserId={user.userId} messages={ticket.messages} onMessageAdded={state.reload} />
+    <TicketThread ticketId={id} currentUserId={user.userId} messages={ticket.messages} onMessageAdded={() => { setResult(null); state.reload() }} />
     {staff && <section className="panel">
       <h2>Support assistant</h2>
       <p className="page-note">Use synthetic ticket content only. Review generated suggestions before sending a reply.</p>
       <button className="bg-brand hover:bg-brand-hover text-on-brand px-4 py-2 rounded-md" disabled={action.busy} onClick={() => void action.run(async () => {
         const response = await aiApi.generateSummary(id)
-        setResult({ ticketId: id, data: requireData(response), message: response.message === 'Success' ? '' : response.message })
+        setResult({ ticketId: id, revision, data: requireData(response), message: response.message === 'Success' ? '' : response.message })
+        reload()
       })}>{action.busy ? 'Generating…' : 'Generate ticket analysis'}</button>
-      {result?.ticketId === id && result.message && <p role="status">{result.message}</p>}
+      {latest?.message && <p role="status">{latest.message}</p>}
+      {(ticket.aiSummary?.isOutdated || analysis?.isOutdated) && <p role="status">The previous analysis is outdated. Generate again to include the latest conversation and verified facts.</p>}
       {analysis && <div aria-live="polite">
         <p className="page-note">
-          <strong>{analysis.isLocal ? 'Local demo guidance' : 'Gemini analysis'}</strong>
+          <strong>{analysis.isLocal ? 'Rule-based demo guidance' : 'Gemini ticket analysis'}</strong>
           {' · '}{new Date(analysis.generatedAt).toLocaleString()}
           {analysis.isLocal
-            ? ' · Ticket excerpt, keyword estimate and policy template. This preview is temporary. Any saved Gemini analysis remains available when you reopen the ticket.'
-            : ' · Saved to this ticket. Review the draft against demo policy before replying.'}
+            ? ' · Current rule-based actions. Select Generate ticket analysis to request AI assistance.'
+            : ' · Saved analysis. Check current facts before replying.'}
         </p>
-        <h3>{analysis.isLocal ? 'Ticket excerpt' : 'Summary'}</h3><p className="whitespace-pre-wrap">{analysis.summary}</p>
+        <h3>Summary</h3><p className="whitespace-pre-wrap">{analysis.summary}</p>
         <h3>Suggested reply</h3><p className="whitespace-pre-wrap">{analysis.suggestedResponse || 'No reply suggested.'}</p>
         <h3>Sentiment</h3><p>{analysis.sentimentLabel}{analysis.sentimentExplanation && ' — ' + analysis.sentimentExplanation}</p>
         <h3>Next best actions</h3>
+        <p className="page-note">WealthFlow demo policies. Review each suggestion before acting. Nothing is sent or changed automatically.</p>
         <ol className="records">{analysis.nextBestActions.map(item => <li key={item.id}>
-          <strong>{item.action}</strong> · {item.priority} priority{item.reason && <p>{item.reason}</p>}
+          <strong>{item.action}</strong> · {item.priority} priority
+          {item.reason && <p>{item.reason}</p>}
+          <p className="page-note text-sm">{item.source} · Policy {item.policy} · {item.code}</p>
         </li>)}</ol>
       </div>}
     </section>}

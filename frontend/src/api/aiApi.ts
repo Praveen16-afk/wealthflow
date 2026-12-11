@@ -1,23 +1,7 @@
 import axiosInstance from './axiosInstance'
 
-export interface AISummaryDto {
-  isLocal: boolean
-  id: string
-  summary: string
-  sentimentLabel: string
-  sentimentExplanation: string | null
-  suggestedResponse: string | null
-  generatedAt: string
-  nextBestActions: NextBestActionDto[]
-}
-
-export interface NextBestActionDto {
-  id: string
-  sortOrder: number
-  action: string
-  reason: string | null
-  priority: string
-}
+import type { AISummaryDto, NextBestActionDto } from './ticketApi'
+export type { AISummaryDto, NextBestActionDto } from './ticketApi'
 
 export interface SentimentAnalysisDto {
   sentiment: string

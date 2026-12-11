@@ -1,20 +1,17 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
-using WealthFlow.API.Common.Constants;
+using Npgsql;
 using WealthFlow.API.Common.Exceptions;
-using WealthFlow.API.Common.Models;
 using WealthFlow.API.Data;
 using WealthFlow.API.Data.Entities;
 using WealthFlow.API.Modules.Banking.DTOs;
 using WealthFlow.API.Modules.Banking.Enums;
-using WealthFlow.API.Modules.Banking.Services;
-using WealthFlow.API.Modules.Documents.Enums;
 using WealthFlow.API.Modules.Identity.Services;
 using ValidationException = WealthFlow.API.Common.Exceptions.ValidationException;
 
 namespace WealthFlow.API.Modules.Banking.Services;
 
-public class ApplicationService : IApplicationService
+public partial class ApplicationService : IApplicationService
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly IValidator<CreateApplicationRequest> _createValidator;
@@ -44,12 +41,7 @@ public class ApplicationService : IApplicationService
 
     public async Task<ApplicationDto> CreateApplicationAsync(Guid userId, CreateApplicationRequest request, CancellationToken cancellationToken = default)
     {
-        var validationResult = await _createValidator.ValidateAsync(request, cancellationToken);
-        if (!validationResult.IsValid)
-        {
-            var errors = validationResult.Errors.Select(e => e.ErrorMessage).ToList();
-            throw new ValidationException("Validation failed.", errors);
-        }
+        await ValidateAsync(_createValidator, request, cancellationToken);
 
         var profile = await _dbContext.CustomerProfiles.FirstOrDefaultAsync(c => c.UserId == userId, cancellationToken);
         if (profile == null)
@@ -63,23 +55,13 @@ public class ApplicationService : IApplicationService
             throw new NotFoundException("Product not found or is inactive.");
         }
 
-        // Validate requested amount against product limits
-        if (product.MinAmount.HasValue && request.RequestedAmount < product.MinAmount.Value)
-        {
-            throw new ValidationException($"Requested amount must be at least {product.MinAmount.Value:N2}.");
-        }
-        if (product.MaxAmount.HasValue && request.RequestedAmount > product.MaxAmount.Value)
-        {
-            throw new ValidationException($"Requested amount cannot exceed {product.MaxAmount.Value:N2}.");
-        }
-
-        var referenceNumber = await GenerateReferenceNumberAsync(cancellationToken);
+        ValidateAmount(product, request.RequestedAmount);
 
         var application = new Application
         {
             CustomerProfileId = profile.Id,
-            ProductId = product.Id,
-            ReferenceNumber = referenceNumber,
+            Product = product,
+            ReferenceNumber = await GenerateReferenceNumberAsync(cancellationToken),
             RequestedAmount = request.RequestedAmount,
             Purpose = request.Purpose,
             EmploymentStatus = request.EmploymentStatus,
@@ -89,122 +71,38 @@ public class ApplicationService : IApplicationService
         };
 
         _dbContext.Applications.Add(application);
-        await AddStatusHistoryAsync(application.Id, ApplicationStatus.Draft, ApplicationStatus.Draft, userId, "Application created", cancellationToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        AddHistory(application.Id, ApplicationStatus.Draft, ApplicationStatus.Draft, userId, "Application created");
 
-        _logger.LogInformation("Application {ReferenceNumber} created for customer {CustomerProfileId}", referenceNumber, profile.Id);
-
-        return await GetApplicationDtoAsync(application.Id, cancellationToken);
-    }
-
-    public async Task<PagedResult<ApplicationListDto>> GetApplicationsAsync(Guid userId, int pageNumber, int pageSize, ApplicationStatus? status, CancellationToken cancellationToken = default)
-    {
-        if (pageNumber < 1) pageNumber = 1;
-        if (pageSize < 1) pageSize = 20;
-        if (pageSize > 100) pageSize = 100;
-
-        var profile = await _dbContext.CustomerProfiles.FirstOrDefaultAsync(c => c.UserId == userId, cancellationToken);
-        if (profile == null)
+        // Two drafts can select the same next number. Only retry that specific unique-key conflict.
+        for (var attempt = 1; ; attempt++)
         {
-            throw new NotFoundException("Customer profile not found.");
+            try
+            {
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                break;
+            }
+            catch (DbUpdateException ex) when (attempt < 5 && ex.InnerException is PostgresException
+                { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_Applications_ReferenceNumber" })
+            {
+                application.ReferenceNumber = await GenerateReferenceNumberAsync(cancellationToken);
+            }
         }
 
-        var query = _dbContext.Applications
-            .Include(a => a.Product)
-            .Where(a => a.CustomerProfileId == profile.Id)
-            .AsQueryable();
-
-        if (status.HasValue)
-        {
-            query = query.Where(a => a.Status == status.Value);
-        }
-
-        query = query.OrderByDescending(a => a.CreatedAt);
-
-        var totalCount = await query.CountAsync(cancellationToken);
-        var items = await query
-            .Skip((pageNumber - 1) * pageSize)
-            .Take(pageSize)
-            .Select(a => new ApplicationListDto(
-                a.Id,
-                a.ReferenceNumber,
-                a.Product!.Name,
-                a.Product.Category,
-                a.RequestedAmount,
-                a.Status,
-                a.Status.ToDisplayString(),
-                a.SubmittedAt,
-                a.CreatedAt
-            ))
-            .ToListAsync(cancellationToken);
-
-        return new PagedResult<ApplicationListDto>
-        {
-            Items = items,
-            PageNumber = pageNumber,
-            PageSize = pageSize,
-            TotalCount = totalCount
-        };
-    }
-
-    public async Task<ApplicationDto> GetApplicationAsync(Guid userId, Guid applicationId, CancellationToken cancellationToken = default)
-    {
-        var profile = await _dbContext.CustomerProfiles.FirstOrDefaultAsync(c => c.UserId == userId, cancellationToken);
-        if (profile == null)
-        {
-            throw new NotFoundException("Customer profile not found.");
-        }
-
-        var application = await _dbContext.Applications
-            .Include(a => a.Product)
-            .FirstOrDefaultAsync(a => a.Id == applicationId && a.CustomerProfileId == profile.Id, cancellationToken);
-
-        if (application == null)
-        {
-            throw new NotFoundException("Application not found.");
-        }
-
-        return await GetApplicationDtoAsync(applicationId, cancellationToken);
+        _logger.LogInformation("Application {ReferenceNumber} created for customer {CustomerProfileId}", application.ReferenceNumber, profile.Id);
+        return await GetApplicationDtoAsync(application, cancellationToken);
     }
 
     public async Task<ApplicationDto> UpdateApplicationAsync(Guid userId, Guid applicationId, UpdateApplicationRequest request, CancellationToken cancellationToken = default)
     {
-        var validationResult = await _updateValidator.ValidateAsync(request, cancellationToken);
-        if (!validationResult.IsValid)
-        {
-            var errors = validationResult.Errors.Select(e => e.ErrorMessage).ToList();
-            throw new ValidationException("Validation failed.", errors);
-        }
-
-        var profile = await _dbContext.CustomerProfiles.FirstOrDefaultAsync(c => c.UserId == userId, cancellationToken);
-        if (profile == null)
-        {
-            throw new NotFoundException("Customer profile not found.");
-        }
-
-        var application = await _dbContext.Applications
-            .Include(a => a.Product)
-            .FirstOrDefaultAsync(a => a.Id == applicationId && a.CustomerProfileId == profile.Id, cancellationToken);
-
-        if (application == null)
-        {
-            throw new NotFoundException("Application not found.");
-        }
+        await ValidateAsync(_updateValidator, request, cancellationToken);
+        var application = await OwnedApplicationAsync(userId, applicationId, cancellationToken);
 
         if (application.Status != ApplicationStatus.Draft)
         {
             throw new ValidationException("Only draft applications can be updated.");
         }
 
-        // Validate requested amount against product limits
-        if (application.Product.MinAmount.HasValue && request.RequestedAmount < application.Product.MinAmount.Value)
-        {
-            throw new ValidationException($"Requested amount must be at least {application.Product.MinAmount.Value:N2}.");
-        }
-        if (application.Product.MaxAmount.HasValue && request.RequestedAmount > application.Product.MaxAmount.Value)
-        {
-            throw new ValidationException($"Requested amount cannot exceed {application.Product.MaxAmount.Value:N2}.");
-        }
+        ValidateAmount(application.Product, request.RequestedAmount);
 
         application.RequestedAmount = request.RequestedAmount;
         application.Purpose = request.Purpose;
@@ -216,7 +114,7 @@ public class ApplicationService : IApplicationService
 
         _logger.LogInformation("Application {ApplicationId} updated by customer {UserId}", applicationId, userId);
 
-        return await GetApplicationDtoAsync(applicationId, cancellationToken);
+        return await GetApplicationDtoAsync(application, cancellationToken);
     }
 
     public async Task<bool> RequestSubmissionOtpAsync(Guid userId, Guid applicationId, CancellationToken cancellationToken = default)
@@ -246,19 +144,7 @@ public class ApplicationService : IApplicationService
 
     public async Task<ApplicationDto> SubmitApplicationAsync(Guid userId, Guid applicationId, string code, CancellationToken cancellationToken = default)
     {
-        var profile = await _dbContext.CustomerProfiles.FirstOrDefaultAsync(c => c.UserId == userId, cancellationToken);
-        if (profile == null)
-        {
-            throw new NotFoundException("Customer profile not found.");
-        }
-
-        var application = await _dbContext.Applications
-            .FirstOrDefaultAsync(a => a.Id == applicationId && a.CustomerProfileId == profile.Id, cancellationToken);
-
-        if (application == null)
-        {
-            throw new NotFoundException("Application not found.");
-        }
+        var application = await OwnedApplicationAsync(userId, applicationId, cancellationToken);
 
         if (application.Status != ApplicationStatus.Draft)
         {
@@ -280,477 +166,90 @@ public class ApplicationService : IApplicationService
         application.SubmittedAt = DateTime.UtcNow;
         application.UpdatedAt = DateTime.UtcNow;
 
-        await AddStatusHistoryAsync(application.Id, previousStatus, application.Status, userId, "Application submitted by customer", cancellationToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        // Create notification
-        await _notificationService.CreateNotificationAsync(
-            userId,
-            "Application Submitted",
+        AddHistory(application.Id, previousStatus, application.Status, userId, "Application submitted by customer");
+        _notificationService.AddNotification(userId, "Application Submitted",
             $"Your application {application.ReferenceNumber} has been submitted and is now under review.",
-            "ApplicationSubmitted",
-            application.Id,
-            "Application",
-            cancellationToken
-        );
+            "ApplicationSubmitted", application.Id, "Application");
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation("Application {ApplicationId} submitted by customer {UserId}", applicationId, userId);
 
-        return await GetApplicationDtoAsync(applicationId, cancellationToken);
+        return await GetApplicationDtoAsync(application, cancellationToken);
     }
 
     public async Task<ApplicationDto> ResubmitApplicationAsync(Guid userId, Guid applicationId, CancellationToken cancellationToken = default)
     {
-        await GetApplicationAsync(userId, applicationId, cancellationToken);
+        await OwnedApplicationAsync(userId, applicationId, cancellationToken);
         throw new ValidationException("Submitted applications are read-only.");
-    }
-    public async Task<IReadOnlyList<ApplicationStatusHistoryDto>> GetApplicationHistoryAsync(Guid userId, Guid applicationId, CancellationToken cancellationToken = default)
-    {
-        var profile = await _dbContext.CustomerProfiles.FirstOrDefaultAsync(c => c.UserId == userId, cancellationToken);
-        if (profile == null)
-        {
-            throw new NotFoundException("Customer profile not found.");
-        }
-
-        var application = await _dbContext.Applications
-            .FirstOrDefaultAsync(a => a.Id == applicationId && a.CustomerProfileId == profile.Id, cancellationToken);
-
-        if (application == null)
-        {
-            throw new NotFoundException("Application not found.");
-        }
-
-        var history = await _dbContext.ApplicationStatusHistories
-            .Include(h => h.ChangedByUser)
-            .Where(h => h.ApplicationId == applicationId)
-            .OrderBy(h => h.ChangedAt)
-            .Select(h => new ApplicationStatusHistoryDto(
-                h.Id,
-                h.FromStatus,
-                h.FromStatus.ToDisplayString(),
-                h.ToStatus,
-                h.ToStatus.ToDisplayString(),
-                h.ChangedByUserId,
-                h.ChangedByUser.Email ?? string.Empty,
-                h.Remarks,
-                h.ChangedAt
-            ))
-            .ToListAsync(cancellationToken);
-
-        return history;
-    }
-
-    public async Task<PagedResult<AdminApplicationListDto>> GetAllApplicationsAsync(int pageNumber, int pageSize, ApplicationStatus? status, CancellationToken cancellationToken = default)
-    {
-        if (pageNumber < 1) pageNumber = 1;
-        if (pageSize < 1) pageSize = 20;
-        if (pageSize > 100) pageSize = 100;
-
-        var query = _dbContext.Applications
-            .Include(a => a.Product)
-            .Include(a => a.CustomerProfile)
-                .ThenInclude(c => c.User)
-            .AsQueryable();
-
-        if (status.HasValue)
-        {
-            query = query.Where(a => a.Status == status.Value);
-        }
-
-        query = query.OrderByDescending(a => a.CreatedAt);
-
-        var totalCount = await query.CountAsync(cancellationToken);
-        var items = await query
-            .Skip((pageNumber - 1) * pageSize)
-            .Take(pageSize)
-            .Select(a => new AdminApplicationListDto(
-                a.Id,
-                a.ReferenceNumber,
-                a.CustomerProfileId,
-                a.CustomerProfile!.User!.Email!,
-                $"{a.CustomerProfile.FirstName} {a.CustomerProfile.LastName}",
-                a.Product!.Name,
-                a.Product.Category,
-                a.RequestedAmount,
-                a.Status,
-                a.Status.ToDisplayString(),
-                a.SubmittedAt,
-                a.CreatedAt
-            ))
-            .ToListAsync(cancellationToken);
-
-        return new PagedResult<AdminApplicationListDto>
-        {
-            Items = items,
-            PageNumber = pageNumber,
-            PageSize = pageSize,
-            TotalCount = totalCount
-        };
-    }
-
-    public async Task<AdminApplicationDetailDto> GetApplicationDetailAsync(Guid applicationId, CancellationToken cancellationToken = default)
-    {
-        var application = await _dbContext.Applications
-            .Include(a => a.Product)
-            .Include(a => a.CustomerProfile)
-                .ThenInclude(c => c.User)
-            .Include(a => a.ReviewedByUser)
-            .FirstOrDefaultAsync(a => a.Id == applicationId, cancellationToken);
-
-        if (application == null)
-        {
-            throw new NotFoundException("Application not found.");
-        }
-
-        var statusHistory = await _dbContext.ApplicationStatusHistories
-            .Include(h => h.ChangedByUser)
-            .Where(h => h.ApplicationId == applicationId)
-            .OrderBy(h => h.ChangedAt)
-            .Select(h => new ApplicationStatusHistoryDto(
-                h.Id,
-                h.FromStatus,
-                h.FromStatus.ToDisplayString(),
-                h.ToStatus,
-                h.ToStatus.ToDisplayString(),
-                h.ChangedByUserId,
-                h.ChangedByUser.Email ?? string.Empty,
-                h.Remarks,
-                h.ChangedAt
-            ))
-            .ToListAsync(cancellationToken);
-
-        var documents = await _dbContext.Documents
-            .Where(d => d.ApplicationId == applicationId)
-            .OrderByDescending(d => d.UploadedAt)
-            .Select(d => new ApplicationDocumentDto(
-                d.Id,
-                d.DocumentType,
-                d.DocumentType.ToDisplayString(),
-                d.FileName,
-                d.VerificationStatus,
-                d.VerificationStatus.ToDisplayString(),
-                d.UploadedAt,
-                d.VerifiedAt
-            ))
-            .ToListAsync(cancellationToken);
-
-        var addressParts = new List<string?>();
-        if (!string.IsNullOrWhiteSpace(application.CustomerProfile.AddressLine1)) addressParts.Add(application.CustomerProfile.AddressLine1);
-        if (!string.IsNullOrWhiteSpace(application.CustomerProfile.AddressLine2)) addressParts.Add(application.CustomerProfile.AddressLine2);
-        if (!string.IsNullOrWhiteSpace(application.CustomerProfile.City)) addressParts.Add(application.CustomerProfile.City);
-        if (!string.IsNullOrWhiteSpace(application.CustomerProfile.State)) addressParts.Add(application.CustomerProfile.State);
-        if (!string.IsNullOrWhiteSpace(application.CustomerProfile.PostalCode)) addressParts.Add(application.CustomerProfile.PostalCode);
-        if (!string.IsNullOrWhiteSpace(application.CustomerProfile.Country)) addressParts.Add(application.CustomerProfile.Country);
-
-        return new AdminApplicationDetailDto(
-            application.Id,
-            application.ReferenceNumber,
-            application.CustomerProfileId,
-            application.CustomerProfile.User!.Email!,
-            application.CustomerProfile.FirstName,
-            application.CustomerProfile.LastName,
-            application.CustomerProfile.PhoneNumber,
-            string.Join(", ", addressParts.Where(p => !string.IsNullOrWhiteSpace(p))),
-            application.ProductId,
-            application.Product!.Name,
-            application.Product.Category,
-            application.RequestedAmount,
-            application.Purpose,
-            application.EmploymentStatus,
-            application.AnnualIncome,
-            application.Status,
-            application.Status.ToDisplayString(),
-            application.AdminRemarks,
-            application.SubmittedAt,
-            application.ReviewedAt,
-            application.CreatedAt,
-            application.UpdatedAt,
-            statusHistory,
-            documents
-        );
     }
 
     public async Task<AdminApplicationDetailDto> ReviewApplicationAsync(Guid adminUserId, Guid applicationId, ReviewApplicationRequest request, CancellationToken cancellationToken = default)
     {
-        var validationResult = await _reviewValidator.ValidateAsync(request, cancellationToken);
-        if (!validationResult.IsValid)
+        await ValidateAsync(_reviewValidator, request, cancellationToken);
+        var application = await _dbContext.Applications.Include(a => a.CustomerProfile)
+            .SingleOrDefaultAsync(a => a.Id == applicationId, cancellationToken)
+            ?? throw new NotFoundException("Application not found.");
+
+        var previous = application.Status;
+        var next = Enum.Parse<ApplicationStatus>(request.Action);
+        var allowed = previous switch
         {
-            var errors = validationResult.Errors.Select(e => e.ErrorMessage).ToList();
-            throw new ValidationException("Validation failed.", errors);
-        }
-
-        var application = await _dbContext.Applications
-            .Include(a => a.CustomerProfile)
-                .ThenInclude(c => c.User)
-            .Include(a => a.Documents)
-            .FirstOrDefaultAsync(a => a.Id == applicationId, cancellationToken);
-
-        if (application == null)
-        {
-            throw new NotFoundException("Application not found.");
-        }
-
-        var action = request.Action.Trim();
-        var previousStatus = application.Status;
-        ApplicationStatus newStatus;
-        string notificationTitle;
-        string notificationMessage;
-        string notificationType;
-
-        switch (action)
-        {
-            case "UnderReview":
-                ValidateTransition(previousStatus, ApplicationStatus.UnderReview, isAdmin: true);
-                newStatus = ApplicationStatus.UnderReview;
-                application.ReviewedAt = DateTime.UtcNow;
-                application.ReviewedByUserId = adminUserId;
-                notificationTitle = "Application Under Review";
-                notificationMessage = $"Your application {application.ReferenceNumber} is now under review.";
-                notificationType = "ApplicationUnderReview";
-                break;
-
-            case "Approved":
-                ValidateTransition(previousStatus, ApplicationStatus.Approved, isAdmin: true);
-                newStatus = ApplicationStatus.Approved;
-                application.ReviewedAt = DateTime.UtcNow;
-                application.ReviewedByUserId = adminUserId;
-                application.AdminRemarks = request.Remarks;
-                notificationTitle = "Application Approved";
-                notificationMessage = $"Congratulations! Your application {application.ReferenceNumber} has been approved.";
-                notificationType = "ApplicationApproved";
-                break;
-
-            case "Rejected":
-                ValidateTransition(previousStatus, ApplicationStatus.Rejected, isAdmin: true);
-                if (string.IsNullOrWhiteSpace(request.Remarks))
-                {
-                    throw new ValidationException("Remarks are required when rejecting an application.");
-                }
-                newStatus = ApplicationStatus.Rejected;
-                application.ReviewedAt = DateTime.UtcNow;
-                application.ReviewedByUserId = adminUserId;
-                application.AdminRemarks = request.Remarks;
-                notificationTitle = "Application Rejected";
-                notificationMessage = $"Your application {application.ReferenceNumber} has been rejected. Reason: {request.Remarks}";
-                notificationType = "ApplicationRejected";
-                break;
-
-            case "DocumentsRequested":
-                ValidateTransition(previousStatus, ApplicationStatus.DocumentsRequested, isAdmin: true);
-                if (string.IsNullOrWhiteSpace(request.Remarks))
-                {
-                    throw new ValidationException("Remarks are required when requesting documents. Please specify what documents are needed.");
-                }
-                newStatus = ApplicationStatus.DocumentsRequested;
-                application.ReviewedAt = DateTime.UtcNow;
-                application.ReviewedByUserId = adminUserId;
-                application.AdminRemarks = request.Remarks;
-                notificationTitle = "Additional Documents Required";
-                notificationMessage = $"Additional documents are required for your application {application.ReferenceNumber}. Details: {request.Remarks}";
-                notificationType = "DocumentsRequested";
-                break;
-
-            default:
-                throw new ValidationException($"Invalid action: {action}");
-        }
-
-        application.Status = newStatus;
-        application.UpdatedAt = DateTime.UtcNow;
-
-        await AddStatusHistoryAsync(application.Id, previousStatus, newStatus, adminUserId, request.Remarks ?? string.Empty, cancellationToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        // Create notification for customer
-        await _notificationService.CreateNotificationAsync(
-            application.CustomerProfile.UserId,
-            notificationTitle,
-            notificationMessage,
-            notificationType,
-            application.Id,
-            "Application",
-            cancellationToken
-        );
-
-        _logger.LogInformation("Application {ApplicationId} status changed from {PreviousStatus} to {NewStatus} by admin {AdminUserId}",
-            applicationId, previousStatus, newStatus, adminUserId);
-
-        return await GetAdminApplicationDetailDtoAsync(applicationId, cancellationToken);
-    }
-
-    private async Task<ApplicationDto> GetApplicationDtoAsync(Guid applicationId, CancellationToken cancellationToken)
-    {
-        var application = await _dbContext.Applications
-            .Include(a => a.Product)
-            .FirstOrDefaultAsync(a => a.Id == applicationId, cancellationToken);
-
-        if (application == null)
-        {
-            throw new NotFoundException("Application not found.");
-        }
-
-        var statusHistory = await _dbContext.ApplicationStatusHistories
-            .Include(h => h.ChangedByUser)
-            .Where(h => h.ApplicationId == applicationId)
-            .OrderBy(h => h.ChangedAt)
-            .Select(h => new ApplicationStatusHistoryDto(
-                h.Id,
-                h.FromStatus,
-                h.FromStatus.ToDisplayString(),
-                h.ToStatus,
-                h.ToStatus.ToDisplayString(),
-                h.ChangedByUserId,
-                h.ChangedByUser.Email ?? string.Empty,
-                h.Remarks,
-                h.ChangedAt
-            ))
-            .ToListAsync(cancellationToken);
-
-        var documents = await _dbContext.Documents
-            .Where(d => d.ApplicationId == applicationId)
-            .OrderByDescending(d => d.UploadedAt)
-            .Select(d => new ApplicationDocumentDto(
-                d.Id,
-                d.DocumentType,
-                d.DocumentType.ToDisplayString(),
-                d.FileName,
-                d.VerificationStatus,
-                d.VerificationStatus.ToDisplayString(),
-                d.UploadedAt,
-                d.VerifiedAt
-            ))
-            .ToListAsync(cancellationToken);
-
-        return new ApplicationDto(
-            application.Id,
-            application.ReferenceNumber,
-            application.ProductId,
-            application.Product!.Name,
-            application.Product.Category,
-            application.RequestedAmount,
-            application.Purpose,
-            application.EmploymentStatus,
-            application.AnnualIncome,
-            application.Status,
-            application.Status.ToDisplayString(),
-            application.AdminRemarks,
-            application.SubmittedAt,
-            application.ReviewedAt,
-            application.CreatedAt,
-            application.UpdatedAt,
-            statusHistory,
-            documents
-        );
-    }
-
-    private async Task<AdminApplicationDetailDto> GetAdminApplicationDetailDtoAsync(Guid applicationId, CancellationToken cancellationToken)
-    {
-        var application = await _dbContext.Applications
-            .Include(a => a.Product)
-            .Include(a => a.CustomerProfile)
-                .ThenInclude(c => c.User)
-            .Include(a => a.ReviewedByUser)
-            .FirstOrDefaultAsync(a => a.Id == applicationId, cancellationToken);
-
-        if (application == null)
-        {
-            throw new NotFoundException("Application not found.");
-        }
-
-        var statusHistory = await _dbContext.ApplicationStatusHistories
-            .Include(h => h.ChangedByUser)
-            .Where(h => h.ApplicationId == applicationId)
-            .OrderBy(h => h.ChangedAt)
-            .Select(h => new ApplicationStatusHistoryDto(
-                h.Id,
-                h.FromStatus,
-                h.FromStatus.ToDisplayString(),
-                h.ToStatus,
-                h.ToStatus.ToDisplayString(),
-                h.ChangedByUserId,
-                h.ChangedByUser.Email ?? string.Empty,
-                h.Remarks,
-                h.ChangedAt
-            ))
-            .ToListAsync(cancellationToken);
-
-        var documents = await _dbContext.Documents
-            .Where(d => d.ApplicationId == applicationId)
-            .OrderByDescending(d => d.UploadedAt)
-            .Select(d => new ApplicationDocumentDto(
-                d.Id,
-                d.DocumentType,
-                d.DocumentType.ToDisplayString(),
-                d.FileName,
-                d.VerificationStatus,
-                d.VerificationStatus.ToDisplayString(),
-                d.UploadedAt,
-                d.VerifiedAt
-            ))
-            .ToListAsync(cancellationToken);
-
-        var addressParts = new List<string?>();
-        if (!string.IsNullOrWhiteSpace(application.CustomerProfile.AddressLine1)) addressParts.Add(application.CustomerProfile.AddressLine1);
-        if (!string.IsNullOrWhiteSpace(application.CustomerProfile.AddressLine2)) addressParts.Add(application.CustomerProfile.AddressLine2);
-        if (!string.IsNullOrWhiteSpace(application.CustomerProfile.City)) addressParts.Add(application.CustomerProfile.City);
-        if (!string.IsNullOrWhiteSpace(application.CustomerProfile.State)) addressParts.Add(application.CustomerProfile.State);
-        if (!string.IsNullOrWhiteSpace(application.CustomerProfile.PostalCode)) addressParts.Add(application.CustomerProfile.PostalCode);
-        if (!string.IsNullOrWhiteSpace(application.CustomerProfile.Country)) addressParts.Add(application.CustomerProfile.Country);
-
-        return new AdminApplicationDetailDto(
-            application.Id,
-            application.ReferenceNumber,
-            application.CustomerProfileId,
-            application.CustomerProfile.User!.Email!,
-            application.CustomerProfile.FirstName,
-            application.CustomerProfile.LastName,
-            application.CustomerProfile.PhoneNumber,
-            string.Join(", ", addressParts.Where(p => !string.IsNullOrWhiteSpace(p))),
-            application.ProductId,
-            application.Product!.Name,
-            application.Product.Category,
-            application.RequestedAmount,
-            application.Purpose,
-            application.EmploymentStatus,
-            application.AnnualIncome,
-            application.Status,
-            application.Status.ToDisplayString(),
-            application.AdminRemarks,
-            application.SubmittedAt,
-            application.ReviewedAt,
-            application.CreatedAt,
-            application.UpdatedAt,
-            statusHistory,
-            documents
-        );
-    }
-
-    private static void ValidateTransition(ApplicationStatus fromStatus, ApplicationStatus toStatus, bool isAdmin)
-    {
-        var isValid = isAdmin switch
-        {
-            true => (fromStatus, toStatus) switch
-            {
-                (ApplicationStatus.Submitted, ApplicationStatus.UnderReview) => true,
-                (ApplicationStatus.UnderReview, ApplicationStatus.Approved) => true,
-                (ApplicationStatus.UnderReview, ApplicationStatus.Rejected) => true,
-                (ApplicationStatus.UnderReview, ApplicationStatus.DocumentsRequested) => true,
-                (ApplicationStatus.DocumentsRequested, ApplicationStatus.UnderReview) => true,
-                _ => false
-            },
-            false => (fromStatus, toStatus) switch
-            {
-                (ApplicationStatus.Draft, ApplicationStatus.Submitted) => true,
-                _ => false
-            }
+            ApplicationStatus.Submitted or ApplicationStatus.DocumentsRequested => next == ApplicationStatus.UnderReview,
+            ApplicationStatus.UnderReview => next is ApplicationStatus.Approved or ApplicationStatus.Rejected
+                or ApplicationStatus.DocumentsRequested,
+            _ => false
         };
+        if (!allowed)
+            throw new ValidationException($"Invalid status transition from {previous} to {next}.");
 
-        if (!isValid)
-        {
-            throw new ValidationException($"Invalid status transition from {fromStatus} to {toStatus}.");
-        }
+        application.Status = next;
+        application.ReviewedByUserId = adminUserId;
+        application.ReviewedAt = DateTime.UtcNow;
+        application.UpdatedAt = DateTime.UtcNow;
+        if (next != ApplicationStatus.UnderReview)
+            application.AdminRemarks = request.Remarks;
+
+        AddHistory(application.Id, previous, next, adminUserId, request.Remarks ?? string.Empty);
+        NotifyReview(application);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        _logger.LogInformation("Application {Id} changed from {Previous} to {Next} by {Admin}", applicationId, previous, next, adminUserId);
+        return await GetApplicationDetailAsync(applicationId, cancellationToken);
     }
 
-    private async Task AddStatusHistoryAsync(Guid applicationId, ApplicationStatus fromStatus, ApplicationStatus toStatus, Guid changedByUserId, string remarks, CancellationToken cancellationToken)
+    private void NotifyReview(Application application)
+    {
+        var reference = application.ReferenceNumber;
+        var (title, message, type) = application.Status switch
+        {
+            ApplicationStatus.UnderReview => ("Application Under Review",
+                $"Your application {reference} is now under review.", "ApplicationUnderReview"),
+            ApplicationStatus.Approved => ("Application Approved",
+                $"Congratulations! Your application {reference} has been approved.", "ApplicationApproved"),
+            ApplicationStatus.Rejected => ("Application Rejected",
+                $"Your application {reference} has been rejected. Reason: {application.AdminRemarks}", "ApplicationRejected"),
+            ApplicationStatus.DocumentsRequested => ("Additional Documents Required",
+                $"Additional documents are required for your application {reference}. Details: {application.AdminRemarks}", "DocumentsRequested"),
+            _ => throw new InvalidOperationException("Unexpected review status.")
+        };
+        _notificationService.AddNotification(application.CustomerProfile.UserId, title, message, type, application.Id, "Application");
+    }
+
+    private static async Task ValidateAsync<T>(IValidator<T> validator, T request, CancellationToken token)
+    {
+        var result = await validator.ValidateAsync(request, token);
+        if (!result.IsValid)
+            throw new ValidationException("Validation failed.", result.Errors.Select(e => e.ErrorMessage).ToList());
+    }
+
+    private static void ValidateAmount(Product product, decimal amount)
+    {
+        if (amount < product.MinAmount)
+            throw new ValidationException($"Requested amount must be at least {product.MinAmount.Value:N2}.");
+        if (amount > product.MaxAmount)
+            throw new ValidationException($"Requested amount cannot exceed {product.MaxAmount.Value:N2}.");
+    }
+
+    private void AddHistory(Guid applicationId, ApplicationStatus fromStatus, ApplicationStatus toStatus, Guid changedByUserId, string remarks)
     {
         var history = new ApplicationStatusHistory
         {
@@ -773,12 +272,13 @@ public class ApplicationService : IApplicationService
         var lastApplication = await _dbContext.Applications
             .Where(a => a.ReferenceNumber.StartsWith(prefix))
             .OrderByDescending(a => a.ReferenceNumber)
+            .Select(a => a.ReferenceNumber)
             .FirstOrDefaultAsync(cancellationToken);
 
         int nextNumber = 1;
         if (lastApplication != null)
         {
-            var lastNumberPart = lastApplication.ReferenceNumber.Substring(prefix.Length);
+            var lastNumberPart = lastApplication[prefix.Length..];
             if (int.TryParse(lastNumberPart, out var lastNumber))
             {
                 nextNumber = lastNumber + 1;

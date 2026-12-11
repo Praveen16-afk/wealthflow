@@ -56,13 +56,15 @@ public class ReviewApplicationRequestValidator : AbstractValidator<ReviewApplica
 
         RuleFor(x => x.Remarks)
             .NotEmpty().WithMessage("Remarks are required for this action.")
-            .MaximumLength(2000).WithMessage("Remarks cannot exceed 2000 characters.")
             .When(x => x.Action == "Rejected" || x.Action == "DocumentsRequested");
+
+        RuleFor(x => x.Remarks)
+            .MaximumLength(2000).WithMessage("Remarks cannot exceed 2000 characters.");
     }
 
     private static bool BeValidAction(string action)
     {
         var validActions = new[] { "UnderReview", "Approved", "Rejected", "DocumentsRequested" };
-        return validActions.Contains(action, StringComparer.OrdinalIgnoreCase);
+        return validActions.Contains(action, StringComparer.Ordinal);
     }
 }

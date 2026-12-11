@@ -7,12 +7,10 @@ import {
   FileText,
   Ticket,
   Users,
-  Settings,
   LogOut,
   ChevronLeft,
   ChevronRight,
   Building2,
-  HelpCircle,
 } from 'lucide-react'
 import { clsx } from 'clsx'
 

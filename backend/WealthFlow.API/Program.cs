@@ -3,20 +3,48 @@ using WealthFlow.API.Data;
 using WealthFlow.API.Middleware;
 using WealthFlow.API.Modules.Banking.Services;
 using WealthFlow.API.Modules.Documents.Services;
+using WealthFlow.API.Modules.Documents.Configuration;
 using WealthFlow.API.Modules.AISupport.Services;
 using System.Text.Json.Serialization;
 using Scalar.AspNetCore;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Register modular configuration extensions
-builder.Services.AddDatabaseConfiguration(builder.Configuration);
+// builder.Services.AddDatabaseConfiguration(builder.Configuration);
+// PostgreSQL database
+var connectionString = builder.Configuration
+    .GetConnectionString("DefaultConnection");
+
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException(
+        "PostgreSQL connection string is not configured.");
+}
+
+builder.Services.AddDbContext<ApplicationDbContext>(options =>
+    options.UseNpgsql(connectionString, npgsql =>
+        npgsql.EnableRetryOnFailure(
+            maxRetryCount: 3,
+            maxRetryDelay: TimeSpan.FromSeconds(5),
+            errorCodesToAdd: null)));
 builder.Services.AddAuthConfiguration(builder.Configuration);
 builder.Services.AddVerificationConfiguration(builder.Configuration);
-builder.Services.AddCorsConfiguration(builder.Configuration);
 
-builder.Services.AddStorageConfiguration(builder.Configuration);
+var allowedOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>()
+    ?? ["http://localhost:5173", "http://localhost:3000"];
 
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("WealthFlowCorsPolicy", policy =>
+        policy.WithOrigins(allowedOrigins)
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials());
+});
 // HTTP Client for Gemini AI
 builder.Services.AddHttpClient<GeminiAIService>(client =>
 {
@@ -30,7 +58,12 @@ builder.Services.AddScoped<IApplicationService, ApplicationService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 
 // Document Services
+builder.Services.Configure<LocalStorageOptions>(
+    builder.Configuration.GetSection(LocalStorageOptions.SectionName));
+
+builder.Services.AddScoped<IFileStorageService, LocalFileStorageService>();
 builder.Services.AddScoped<IDocumentService, DocumentService>();
+
 
 // AI Support Services
 builder.Services.AddScoped<ITicketService, TicketService>();
@@ -58,8 +91,6 @@ app.UseMiddleware<ExceptionHandlingMiddleware>();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-    // Keep the previous document URL working for imported API clients.
-    app.MapOpenApi("/swagger/{documentName}/swagger.json");
     app.MapScalarApiReference(options => options.WithTitle("WealthFlow API Reference"));
 }
 
@@ -69,7 +100,7 @@ if (!app.Environment.IsDevelopment())
 }
 
 // CORS
-app.UseCorsConfiguration();
+app.UseCors("WealthFlowCorsPolicy");
 
 // Authentication & Authorization pipeline
 app.UseAuthentication();

@@ -1,6 +1,0 @@
-@WealthFlow.API_HostAddress = http://localhost:5250
-
-GET {{WealthFlow.API_HostAddress}}/weatherforecast/
-Accept: application/json
-
-###

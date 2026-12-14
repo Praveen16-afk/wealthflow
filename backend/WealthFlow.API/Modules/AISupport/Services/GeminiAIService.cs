@@ -63,9 +63,14 @@ public class GeminiAIService(ApplicationDbContext db, HttpClient http, IConfigur
     public async Task<string> GenerateSuggestedResponseAsync(Guid ticketId, CancellationToken cancellationToken = default) =>
         Field((await AskTicket(ticketId, "Return suggestedResponse.", cancellationToken)).Answer, "suggestedResponse", 4000);
 
-    public async Task<SentimentAnalysisDto> AnalyzeSentimentAsync(Guid ticketId, CancellationToken cancellationToken = default) =>
-        SentimentResult(await Ask("Return sentimentLabel and sentimentExplanation.",
-            await TicketContext.ContextAsync(db, await TicketContext.FindTicketAsync(db, ticketId, cancellationToken), cancellationToken), cancellationToken));
+    public async Task<SentimentAnalysisDto> AnalyzeSentimentAsync(Guid ticketId, CancellationToken cancellationToken = default)
+    {
+        var ticket = await TicketContext.FindTicketAsync(db, ticketId, cancellationToken);
+        var conversation = await TicketContext.ContextAsync(db, ticket, cancellationToken);
+        var answer = await Ask("Return sentimentLabel and sentimentExplanation.", conversation, cancellationToken);
+        await TicketContext.FindTicketAsync(db, ticketId, cancellationToken);
+        return SentimentResult(answer);
+    }
 
     private static SentimentAnalysisDto SentimentResult(JsonElement answer)
     {

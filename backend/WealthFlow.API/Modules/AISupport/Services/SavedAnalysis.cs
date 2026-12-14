@@ -12,7 +12,8 @@ namespace WealthFlow.API.Modules.AISupport.Services;
 internal static class SavedAnalysis
 {
     // Recheck stored selections against current facts before showing a saved draft.
-    private record SavedChoice(string Code, string Version, string? Facts, CustomerIntent? Intent, string? PolicyVersion);
+    private record SavedChoice(string Code, string Version, string? Facts, CustomerIntent? Intent, string? PolicyVersion,
+        string? Policy = null, string? Explanation = null);
 
     // Message IDs change even when two messages have identical filtered text.
     internal static string Version(SupportTicket ticket) => Version(ticket.Status, ticket.Subject, ticket.Description,
@@ -35,9 +36,28 @@ internal static class SavedAnalysis
         catch (JsonException) { return null; }
     }
 
-    internal static Sentiment CurrentLabel(string? label, string? metadata, string version) =>
-        Read(metadata) is { Facts: not null } choice && choice.Version == version && Enum.TryParse<Sentiment>(label, out var value) && value.ToString() == label
-            ? value : Sentiment.Unavailable;
+    internal static Sentiment CurrentLabel(string? label, string? metadata, string? version)
+    {
+        if (version != null && (Read(metadata) is not { Facts: not null } choice || choice.Version != version))
+            return Sentiment.Unavailable;
+        return Enum.TryParse<Sentiment>(label, out var value) && value.ToString() == label ? value : Sentiment.Unavailable;
+    }
+
+    // Closed tickets show only the stored snapshot, independent of today's policies and banking records.
+    internal static AISummaryDto? Historical(AISummary? saved)
+    {
+        if (saved == null) return null;
+        var actions = saved.NextBestActions.OrderBy(row => row.SortOrder).ThenBy(row => row.Id).Select(row =>
+        {
+            var meta = Read(row.Reason);
+            var source = meta == null ? "Saved" : meta.Intent == null ? "Rules" : "Rules + Gemini";
+            var explanation = row.Reason?.TrimStart().StartsWith('{') == true ? meta?.Explanation : row.Reason;
+            return new NextBestActionDto(row.Id, row.SortOrder, row.Action, explanation,
+                row.Priority, meta?.Code ?? "", meta?.Policy ?? "", source);
+        }).ToList();
+        return new(saved.Id, saved.Summary, saved.SentimentLabel, saved.SentimentExplanation,
+            saved.SuggestedResponse, saved.GeneratedAt, actions);
+    }
 
     internal static Task<AISummaryDto> SaveAsync(ApplicationDbContext db, TicketContext advice, AISummaryDto result, CustomerIntent? intent, CancellationToken token) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async retryToken =>
@@ -69,9 +89,13 @@ internal static class SavedAnalysis
             saved.GeneratedAt = result.GeneratedAt;
             foreach (var action in result.NextBestActions)
             {
-                var meta = new SavedChoice(action.Code, version, facts, intent, Fingerprint(SupportPolicy.For(action.Policy)));
+                var meta = new SavedChoice(action.Code, version, facts, intent, Fingerprint(SupportPolicy.For(action.Policy)),
+                    action.Policy, action.Reason);
+                var metadata = JsonSerializer.Serialize(meta);
+                if (metadata.Length > 1000)
+                    metadata = JsonSerializer.Serialize(meta with { Explanation = null });
                 db.NextBestActions.Add(new NextBestAction { AISummary = saved, Id = action.Id, SortOrder = action.SortOrder,
-                    Action = action.Action, Priority = action.Priority, Reason = JsonSerializer.Serialize(meta) });
+                    Action = action.Action, Priority = action.Priority, Reason = metadata });
             }
             await db.SaveChangesAsync(retryToken);
             await write.CommitAsync(retryToken);

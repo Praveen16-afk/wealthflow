@@ -21,6 +21,7 @@ public partial class TicketService
             throw new NotFoundException("Ticket not found.");
         }
 
+        ticket.EnsureWritable();
         var previousStatus = ticket.Status;
         var newStatus = request.Status;
 
@@ -63,6 +64,7 @@ public partial class TicketService
             throw new NotFoundException("Ticket not found.");
         }
 
+        ticket.EnsureWritable();
         var assignee = await dbContext.Users.FirstOrDefaultAsync(u => u.Id == assigneeUserId, cancellationToken);
         if (assignee == null)
         {
@@ -79,6 +81,7 @@ public partial class TicketService
 
         ticket.AssignedToUserId = assigneeUserId;
         ticket.UpdatedAt = DateTime.UtcNow;
+        dbContext.Entry(ticket).Property(t => t.UpdatedAt).IsModified = true;
 
         notificationService.AddNotification(
             assigneeUserId,

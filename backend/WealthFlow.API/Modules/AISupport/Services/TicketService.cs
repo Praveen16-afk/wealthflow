@@ -80,6 +80,7 @@ public partial class TicketService(
             throw new ForbiddenException("You don't have permission to add messages to this ticket.");
         }
 
+        ticket.EnsureWritable();
         var message = new TicketMessage
         {
             TicketId = ticketId,
@@ -91,6 +92,8 @@ public partial class TicketService(
 
         dbContext.TicketMessages.Add(message);
         ticket.UpdatedAt = DateTime.UtcNow;
+        // Always include the parent status check in the same transaction as the message.
+        dbContext.Entry(ticket).Property(t => t.UpdatedAt).IsModified = true;
 
         var recipientId = ticket.CreatedByUserId == userId ? ticket.AssignedToUserId : ticket.CreatedByUserId;
         if (recipientId.HasValue && recipientId.Value != userId)

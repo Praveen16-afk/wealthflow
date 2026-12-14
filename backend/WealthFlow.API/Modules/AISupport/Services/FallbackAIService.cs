@@ -12,8 +12,11 @@ public class FallbackAIService(ApplicationDbContext db) : IAIService
     public async Task<string> GenerateSuggestedResponseAsync(Guid ticketId, CancellationToken cancellationToken = default) =>
         (await GenerateSummaryAsync(ticketId, cancellationToken)).SuggestedResponse!;
 
-    public Task<SentimentAnalysisDto> AnalyzeSentimentAsync(Guid ticketId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new SentimentAnalysisDto(Sentiment.Unavailable, "Unavailable", "No AI sentiment assessment is available."));
+    public async Task<SentimentAnalysisDto> AnalyzeSentimentAsync(Guid ticketId, CancellationToken cancellationToken = default)
+    {
+        await TicketContext.FindTicketAsync(db, ticketId, cancellationToken);
+        return new(Sentiment.Unavailable, "Unavailable", "No AI sentiment assessment is available.");
+    }
 
     public async Task<IReadOnlyList<NextBestActionDto>> GenerateNextActionsAsync(Guid ticketId, CancellationToken cancellationToken = default) =>
         (await TicketContext.LoadAsync(db, ticketId, cancellationToken)).Recommend();

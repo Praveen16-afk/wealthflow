@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { isAxiosError } from 'axios'
 import { Send, Bot, User } from 'lucide-react'
 import { clsx } from 'clsx'
 import { TicketMessageDto } from '../../api/ticketApi'
@@ -10,16 +11,17 @@ interface TicketThreadProps {
   ticketId: string
   messages: TicketMessageDto[]
   currentUserId: string
-  onMessageAdded?: () => void
+  readOnly: boolean
+  onRefresh: () => void
 }
 
-export function TicketThread({ ticketId, messages, currentUserId, onMessageAdded }: TicketThreadProps) {
+export function TicketThread({ ticketId, messages, currentUserId, readOnly, onRefresh }: TicketThreadProps) {
   const [newMessage, setNewMessage] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const handleSendMessage = async () => {
-    if (!newMessage.trim()) return
+    if (readOnly || sending || !newMessage.trim()) return
 
     setSending(true)
     setError(null)
@@ -28,12 +30,17 @@ export function TicketThread({ ticketId, messages, currentUserId, onMessageAdded
       const response = await ticketApi.addMessage(ticketId, { content: newMessage.trim() })
       if (response.success) {
         setNewMessage('')
-        if (onMessageAdded) onMessageAdded()
+        onRefresh()
       } else {
         setError(response.message || 'Failed to send message')
       }
-    } catch {
-      setError('Failed to send message. Please try again.')
+    } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 409) {
+        setError('The ticket changed. Your message was not sent.')
+        onRefresh()
+      } else {
+        setError('Failed to send message. Please try again.')
+      }
     } finally {
       setSending(false)
     }
@@ -51,7 +58,7 @@ export function TicketThread({ ticketId, messages, currentUserId, onMessageAdded
       <div className="flex-1 overflow-y-auto p-5 space-y-6">
         {messages.length === 0 ? (
           <div className="text-center py-12 text-muted">
-            <p>No messages yet. Start the conversation!</p>
+            <p>{readOnly ? 'No messages were sent.' : 'No messages yet. Start the conversation!'}</p>
           </div>
         ) : (
           messages.map((message) => (
@@ -101,8 +108,8 @@ export function TicketThread({ ticketId, messages, currentUserId, onMessageAdded
           ))
         )}
       </div>
-      <div className="border-t border-line p-4">
-        {error && <ErrorMessage message={error} onDismiss={() => setError(null)} className="mb-3" />}
+      {error && <ErrorMessage message={error} onDismiss={() => setError(null)} className="mb-3" />}
+      {!readOnly && <div className="border-t border-line p-4">
         <div className="flex gap-2">
           <textarea
             value={newMessage}
@@ -117,7 +124,7 @@ export function TicketThread({ ticketId, messages, currentUserId, onMessageAdded
             <Send className="h-4 w-4" />
           </Button>
         </div>
-      </div>
+      </div>}
     </div>
   )
 }

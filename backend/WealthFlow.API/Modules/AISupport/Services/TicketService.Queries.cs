@@ -45,7 +45,7 @@ public partial class TicketService
         var tickets = items.Select(t =>
         {
             var sentiment = t.Label == null ? Sentiment.Unavailable : SavedAnalysis.CurrentLabel(t.Label, t.Metadata,
-                SavedAnalysis.Version(t.Status, t.Subject, t.Description, t.Messages));
+                t.Status == TicketStatus.Closed ? null : SavedAnalysis.Version(t.Status, t.Subject, t.Description, t.Messages));
             return new TicketListDto(t.Id, t.Subject, t.Category, t.Category.ToDisplayString(),
                 t.Priority, t.Priority.ToDisplayString(), sentiment, sentiment.ToDisplayString(),
                 t.Status, t.Status.ToDisplayString(), t.CreatedAt, t.UpdatedAt);
@@ -101,7 +101,9 @@ public partial class TicketService
             .ToList();
 
         AISummaryDto? aiSummary = null;
-        if (includeAssistant)
+        if (includeAssistant && ticket.Status == TicketStatus.Closed)
+            aiSummary = SavedAnalysis.Historical(ticket.AISummary);
+        else if (includeAssistant)
         {
             var advice = await TicketContext.LoadAsync(dbContext, ticket, cancellationToken);
             aiSummary = ticket.AISummary == null ? advice.Local() : await advice.RestoreAsync(dbContext, ticket.AISummary, cancellationToken);

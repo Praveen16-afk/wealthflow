@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("WealthFlow.API")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+551cccb913a354463572fc388ce8dcc3909ddcc2")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+a287a896662e6ebd4c239647936b5a1aa068677e")]
 [assembly: System.Reflection.AssemblyProductAttribute("WealthFlow.API")]
 [assembly: System.Reflection.AssemblyTitleAttribute("WealthFlow.API")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

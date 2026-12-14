@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using WealthFlow.API.Common.Exceptions;
 using WealthFlow.API.Modules.AISupport.Enums;
 
 namespace WealthFlow.API.Data.Entities;
@@ -23,7 +24,14 @@ public class SupportTicket
     public TicketCategory Category { get; set; } = TicketCategory.GeneralSupport;
     public TicketPriority Priority { get; set; } = TicketPriority.Medium;
     public Sentiment Sentiment { get; set; } = Sentiment.Unavailable;
+    [ConcurrencyCheck]
     public TicketStatus Status { get; set; } = TicketStatus.Open;
+
+    public void EnsureWritable()
+    {
+        if (Status == TicketStatus.Closed)
+            throw new ConflictException("This ticket is closed and read-only.");
+    }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedAt { get; set; }

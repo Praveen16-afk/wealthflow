@@ -54,9 +54,13 @@ internal record TicketContext(SupportTicket Ticket, Product? Product = null, App
         return ticket.Category;
     }
 
-    internal static async Task<SupportTicket> FindTicketAsync(ApplicationDbContext db, Guid id, CancellationToken token) =>
-        await db.SupportTickets.AsNoTracking().Include(t => t.Messages).SingleOrDefaultAsync(t => t.Id == id, token)
+    internal static async Task<SupportTicket> FindTicketAsync(ApplicationDbContext db, Guid id, CancellationToken token)
+    {
+        var ticket = await db.SupportTickets.AsNoTracking().Include(t => t.Messages).SingleOrDefaultAsync(t => t.Id == id, token)
             ?? throw new NotFoundException("Ticket not found.");
+        ticket.EnsureWritable();
+        return ticket;
+    }
 
     internal static async Task<TicketContext> LoadAsync(ApplicationDbContext db, Guid id, CancellationToken token) =>
         await LoadAsync(db, await FindTicketAsync(db, id, token), token);

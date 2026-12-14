@@ -21,7 +21,8 @@ public record ApplicationDto(
     DateTime CreatedAt,
     DateTime? UpdatedAt,
     IReadOnlyList<ApplicationStatusHistoryDto> StatusHistory,
-    IReadOnlyList<ApplicationDocumentDto> Documents
+    IReadOnlyList<ApplicationDocumentDto> Documents,
+    IReadOnlyList<string> MissingDocuments
 );
 
 public record ApplicationListDto(
@@ -32,6 +33,7 @@ public record ApplicationListDto(
     decimal RequestedAmount,
     ApplicationStatus Status,
     string StatusDisplay,
+    string? AdminRemarks,
     DateTime? SubmittedAt,
     DateTime CreatedAt
 );
@@ -52,7 +54,7 @@ public record UpdateApplicationRequest(
 );
 
 public record ReviewApplicationRequest(
-    string Action, // "UnderReview", "Approved", "Rejected", "DocumentsRequested"
+    string Action, // "UnderReview", "Approved", "Rejected"
     string? Remarks
 );
 
@@ -76,7 +78,9 @@ public record ApplicationDocumentDto(
     DocumentVerificationStatus VerificationStatus,
     string VerificationStatusDisplay,
     DateTime UploadedAt,
-    DateTime? VerifiedAt
+    DateTime? VerifiedAt,
+    string? VerificationRemarks,
+    string? VerifiedByUserEmail
 );
 
 public record AdminApplicationListDto(
@@ -90,6 +94,7 @@ public record AdminApplicationListDto(
     decimal RequestedAmount,
     ApplicationStatus Status,
     string StatusDisplay,
+    string? AdminRemarks,
     DateTime? SubmittedAt,
     DateTime CreatedAt
 );
@@ -118,5 +123,7 @@ public record AdminApplicationDetailDto(
     DateTime CreatedAt,
     DateTime? UpdatedAt,
     IReadOnlyList<ApplicationStatusHistoryDto> StatusHistory,
-    IReadOnlyList<ApplicationDocumentDto> Documents
+    IReadOnlyList<ApplicationDocumentDto> Documents,
+    bool CanReviewDocuments,
+    IReadOnlyList<string> OutstandingDocuments
 );

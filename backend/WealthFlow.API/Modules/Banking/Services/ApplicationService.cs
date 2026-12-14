@@ -20,6 +20,7 @@ public partial class ApplicationService : IApplicationService
     private readonly INotificationService _notificationService;
     private readonly ILogger<ApplicationService> _logger;
     private readonly EmailOtpService _otp;
+    private readonly ITransactionalEmail _email;
 
     public ApplicationService(
         ApplicationDbContext dbContext,
@@ -28,7 +29,8 @@ public partial class ApplicationService : IApplicationService
         IValidator<ReviewApplicationRequest> reviewValidator,
         INotificationService notificationService,
         ILogger<ApplicationService> logger,
-        EmailOtpService otp)
+        EmailOtpService otp,
+        ITransactionalEmail email)
     {
         _dbContext = dbContext;
         _createValidator = createValidator;
@@ -37,6 +39,7 @@ public partial class ApplicationService : IApplicationService
         _notificationService = notificationService;
         _logger = logger;
         _otp = otp;
+        _email = email;
     }
 
     public async Task<ApplicationDto> CreateApplicationAsync(Guid userId, CreateApplicationRequest request, CancellationToken cancellationToken = default)
@@ -71,7 +74,7 @@ public partial class ApplicationService : IApplicationService
         };
 
         _dbContext.Applications.Add(application);
-        AddHistory(application.Id, ApplicationStatus.Draft, ApplicationStatus.Draft, userId, "Application created");
+        AddHistory(_dbContext, application.Id, ApplicationStatus.Draft, ApplicationStatus.Draft, userId, "Application created");
 
         // Two drafts can select the same next number. Only retry that specific unique-key conflict.
         for (var attempt = 1; ; attempt++)
@@ -157,6 +160,10 @@ public partial class ApplicationService : IApplicationService
             throw new ValidationException("Requested amount is required.");
         }
 
+        if (!await _dbContext.Documents.AnyAsync(d => d.ApplicationId == applicationId &&
+            d.CustomerProfileId == application.CustomerProfileId, cancellationToken))
+            throw new ValidationException("Please upload the required documents before submitting your application.");
+
         var challenge = await _dbContext.EmailOtps.SingleOrDefaultAsync(
             item => item.UserId == userId && item.ScopeId == applicationId, cancellationToken);
         await _otp.ConsumeAsync(challenge, code, cancellationToken);
@@ -166,11 +173,12 @@ public partial class ApplicationService : IApplicationService
         application.SubmittedAt = DateTime.UtcNow;
         application.UpdatedAt = DateTime.UtcNow;
 
-        AddHistory(application.Id, previousStatus, application.Status, userId, "Application submitted by customer");
+        AddHistory(_dbContext, application.Id, previousStatus, application.Status, userId, "Application submitted by customer");
         _notificationService.AddNotification(userId, "Application Submitted",
-            $"Your application {application.ReferenceNumber} has been submitted and is now under review.",
+            $"Your application {application.ReferenceNumber} has been submitted for review.",
             "ApplicationSubmitted", application.Id, "Application");
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await SendStatusEmailAsync(_dbContext, _email, _logger, application);
 
         _logger.LogInformation("Application {ApplicationId} submitted by customer {UserId}", applicationId, userId);
 
@@ -195,29 +203,66 @@ public partial class ApplicationService : IApplicationService
         var allowed = previous switch
         {
             ApplicationStatus.Submitted or ApplicationStatus.DocumentsRequested => next == ApplicationStatus.UnderReview,
-            ApplicationStatus.UnderReview => next is ApplicationStatus.Approved or ApplicationStatus.Rejected
-                or ApplicationStatus.DocumentsRequested,
+            ApplicationStatus.UnderReview => next is ApplicationStatus.Approved or ApplicationStatus.Rejected,
             _ => false
         };
         if (!allowed)
-            throw new ValidationException($"Invalid status transition from {previous} to {next}.");
+            throw new ConflictException($"Invalid status transition from {previous} to {next}.");
 
-        application.Status = next;
-        application.ReviewedByUserId = adminUserId;
-        application.ReviewedAt = DateTime.UtcNow;
-        application.UpdatedAt = DateTime.UtcNow;
-        if (next != ApplicationStatus.UnderReview)
-            application.AdminRemarks = request.Remarks;
+        if (next == ApplicationStatus.Approved)
+        {
+            var documents = await DocumentsAsync(application, cancellationToken);
+            if (OutstandingDocuments(documents).Length > 0)
+                throw new ConflictException("Approval requires at least one document and verification of every upload.");
+        }
 
-        AddHistory(application.Id, previous, next, adminUserId, request.Remarks ?? string.Empty);
-        NotifyReview(application);
+        RecordReview(_dbContext, _notificationService, application, adminUserId, next, request.Remarks);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await SendStatusEmailAsync(_dbContext, _email, _logger, application);
         _logger.LogInformation("Application {Id} changed from {Previous} to {Next} by {Admin}", applicationId, previous, next, adminUserId);
         return await GetApplicationDetailAsync(applicationId, cancellationToken);
     }
 
-    private void NotifyReview(Application application)
+    // Call after the write commits, outside EF's retry scope. Delivery is best effort.
+    internal static async Task SendStatusEmailAsync(ApplicationDbContext db, ITransactionalEmail email,
+        ILogger logger, Application application)
     {
+        try
+        {
+            if (db.Database.CurrentTransaction != null || System.Transactions.Transaction.Current != null)
+            {
+                logger.LogWarning("Application email skipped because the transaction is still open.");
+                return;
+            }
+
+            // Read only delivery details. A later decision must not change this email's status.
+            var recipient = await db.Applications.Where(a => a.Id == application.Id)
+                .Select(a => new { a.CustomerProfile.User.Email, Product = a.Product.Name })
+                .SingleAsync();
+            if (string.IsNullOrWhiteSpace(recipient.Email) || !await email.SendApplicationStatusAsync(
+                recipient.Email, application.ReferenceNumber, recipient.Product, application.Status))
+                logger.LogWarning("Application email was not delivered for status {Status}.", application.Status);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Application email failed for status {Status} ({FailureType}).", application.Status, ex.GetType().Name);
+        }
+    }
+
+    // The caller saves once, including any document decision in the same transaction.
+    internal static void RecordReview(ApplicationDbContext db, INotificationService notifications,
+        Application application, Guid adminUserId, ApplicationStatus next, string? remarks)
+    {
+        var previous = application.Status;
+        application.Status = next;
+        application.ReviewedByUserId = adminUserId;
+        application.ReviewedAt = DateTime.UtcNow;
+        application.UpdatedAt = application.ReviewedAt;
+        if (next != ApplicationStatus.UnderReview)
+            application.AdminRemarks = remarks;
+
+        AddHistory(db, application.Id, previous, next, adminUserId, remarks ?? string.Empty);
+
         var reference = application.ReferenceNumber;
         var (title, message, type) = application.Status switch
         {
@@ -227,11 +272,11 @@ public partial class ApplicationService : IApplicationService
                 $"Congratulations! Your application {reference} has been approved.", "ApplicationApproved"),
             ApplicationStatus.Rejected => ("Application Rejected",
                 $"Your application {reference} has been rejected. Reason: {application.AdminRemarks}", "ApplicationRejected"),
-            ApplicationStatus.DocumentsRequested => ("Additional Documents Required",
-                $"Additional documents are required for your application {reference}. Details: {application.AdminRemarks}", "DocumentsRequested"),
             _ => throw new InvalidOperationException("Unexpected review status.")
         };
-        _notificationService.AddNotification(application.CustomerProfile.UserId, title, message, type, application.Id, "Application");
+        if (message.Length > 1000 && remarks is { Length: <= 1000 })
+            message = remarks;
+        notifications.AddNotification(application.CustomerProfile.UserId, title, message, type, application.Id, "Application");
     }
 
     private static async Task ValidateAsync<T>(IValidator<T> validator, T request, CancellationToken token)
@@ -249,7 +294,7 @@ public partial class ApplicationService : IApplicationService
             throw new ValidationException($"Requested amount cannot exceed {product.MaxAmount.Value:N2}.");
     }
 
-    private void AddHistory(Guid applicationId, ApplicationStatus fromStatus, ApplicationStatus toStatus, Guid changedByUserId, string remarks)
+    private static void AddHistory(ApplicationDbContext db, Guid applicationId, ApplicationStatus fromStatus, ApplicationStatus toStatus, Guid changedByUserId, string remarks)
     {
         var history = new ApplicationStatusHistory
         {
@@ -261,7 +306,7 @@ public partial class ApplicationService : IApplicationService
             ChangedAt = DateTime.UtcNow
         };
 
-        _dbContext.ApplicationStatusHistories.Add(history);
+        db.ApplicationStatusHistories.Add(history);
     }
 
     private async Task<string> GenerateReferenceNumberAsync(CancellationToken cancellationToken)

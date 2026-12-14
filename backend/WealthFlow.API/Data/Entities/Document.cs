@@ -29,6 +29,7 @@ public class Document
 
     public long FileSizeBytes { get; set; }
 
+    [ConcurrencyCheck]
     public DocumentVerificationStatus VerificationStatus { get; set; } = DocumentVerificationStatus.Pending;
 
     [MaxLength(1000)]

@@ -20,6 +20,9 @@ export function Dashboard() {
       {!loading && !error && notifications.length === 0 && <p>No notifications yet.</p>}
       <ul className="records">{notifications.map(item => <li key={item.id}>
         <strong>{item.title}</strong>
+        {item.type === 'ApplicationRejected' && <p>
+          {item.message} {item.referenceId && <Link to={'/applications/' + item.referenceId}>View application</Link>}
+        </p>}
         {!item.isRead && <button disabled={action.busy} onClick={() => void action.run(() => markAsRead(item.id))}>Mark read</button>}
       </li>)}</ul>
     </section>

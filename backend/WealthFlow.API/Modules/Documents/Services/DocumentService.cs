@@ -11,6 +11,7 @@ using WealthFlow.API.Modules.Documents.DTOs;
 using WealthFlow.API.Modules.Documents.Enums;
 using WealthFlow.API.Modules.Documents.Services;
 using WealthFlow.API.Modules.Documents.Validators;
+using WealthFlow.API.Modules.Identity.Services;
 using ValidationException = WealthFlow.API.Common.Exceptions.ValidationException;
 
 namespace WealthFlow.API.Modules.Documents.Services;
@@ -22,6 +23,7 @@ public class DocumentService : IDocumentService
     private readonly IValidator<UploadDocumentRequest> _uploadValidator;
     private readonly IValidator<VerifyDocumentRequest> _verifyValidator;
     private readonly INotificationService _notificationService;
+    private readonly ITransactionalEmail _email;
     private readonly ILogger<DocumentService> _logger;
 
     public DocumentService(
@@ -30,6 +32,7 @@ public class DocumentService : IDocumentService
         IValidator<UploadDocumentRequest> uploadValidator,
         IValidator<VerifyDocumentRequest> verifyValidator,
         INotificationService notificationService,
+        ITransactionalEmail email,
         ILogger<DocumentService> logger)
     {
         _dbContext = dbContext;
@@ -37,6 +40,7 @@ public class DocumentService : IDocumentService
         _uploadValidator = uploadValidator;
         _verifyValidator = verifyValidator;
         _notificationService = notificationService;
+        _email = email;
         _logger = logger;
     }
 
@@ -192,41 +196,41 @@ public class DocumentService : IDocumentService
         var document = await _dbContext.Documents
             .Include(d => d.Application)
                 .ThenInclude(a => a.CustomerProfile)
-                    .ThenInclude(c => c.User)
-            .FirstOrDefaultAsync(d => d.Id == documentId, cancellationToken);
+            .FirstOrDefaultAsync(d => d.Id == documentId && d.CustomerProfileId == d.Application.CustomerProfileId, cancellationToken);
 
         if (document == null)
         {
             throw new NotFoundException("Document not found.");
         }
 
+        if (!document.Application.Status.CanReviewDocuments())
+            throw new ConflictException("This application no longer permits document review.");
+        if (document.VerificationStatus != DocumentVerificationStatus.Pending)
+            throw new ConflictException("This document has already been reviewed.");
+        if (request.VerificationStatus is not (DocumentVerificationStatus.Verified or DocumentVerificationStatus.Rejected))
+            throw new ConflictException("A pending document can only be verified or rejected.");
+
         document.VerificationStatus = request.VerificationStatus;
-        document.VerificationRemarks = request.Remarks;
+        document.VerificationRemarks = request.Remarks?.Trim();
         document.VerifiedByUserId = adminUserId;
         document.VerifiedAt = DateTime.UtcNow;
 
-        // Create notification for customer
-        var notificationTitle = request.VerificationStatus == DocumentVerificationStatus.Verified
-            ? "Document Verified"
-            : "Document Rejected";
-
-        var notificationMessage = request.VerificationStatus == DocumentVerificationStatus.Verified
-            ? $"Your {document.DocumentType.ToDisplayString()} has been verified."
-            : $"Your {document.DocumentType.ToDisplayString()} was rejected. Reason: {request.Remarks}";
-
-        var notificationType = request.VerificationStatus == DocumentVerificationStatus.Verified
-            ? "DocumentVerified"
-            : "DocumentRejected";
-
-        _notificationService.AddNotification(
-            document.CustomerProfile.UserId,
-            notificationTitle,
-            notificationMessage,
-            notificationType,
-            document.Id,
-            "Document"
-        );
+        if (document.VerificationStatus == DocumentVerificationStatus.Rejected)
+        {
+            ApplicationService.RecordReview(_dbContext, _notificationService, document.Application,
+                adminUserId, ApplicationStatus.Rejected, document.VerificationRemarks);
+        }
+        else
+        {
+            // Check the application status for concurrent decisions even on verification.
+            document.Application.UpdatedAt = document.VerifiedAt;
+            _dbContext.Entry(document.Application).Property(a => a.UpdatedAt).IsModified = true;
+            _notificationService.AddNotification(document.Application.CustomerProfile.UserId, "Document Verified",
+                $"Your {document.DocumentType.ToDisplayString()} has been verified.", "DocumentVerified", document.Id, "Document");
+        }
         await _dbContext.SaveChangesAsync(cancellationToken);
+        if (document.VerificationStatus == DocumentVerificationStatus.Rejected)
+            await ApplicationService.SendStatusEmailAsync(_dbContext, _email, _logger, document.Application);
 
         _logger.LogInformation("Document {DocumentId} {Status} by admin {AdminUserId}", documentId, request.VerificationStatus, adminUserId);
 

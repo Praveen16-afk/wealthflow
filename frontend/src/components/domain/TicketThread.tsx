@@ -71,7 +71,7 @@ export function TicketThread({ ticketId, messages, currentUserId, readOnly, onRe
             >
               <div
                 className={clsx(
-                  'flex-shrink-0 h-8 w-8 rounded-full flex items-center justify-center',
+                  'shrink-0 h-8 w-8 rounded-full flex items-center justify-center',
                   message.senderUserId === currentUserId ? 'bg-active' : 'bg-subtle'
                 )}
               >
@@ -116,7 +116,7 @@ export function TicketThread({ ticketId, messages, currentUserId, readOnly, onRe
             onChange={(e) => setNewMessage(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Type your message... (Shift+Enter for new line)"
-            className="ticket-composer flex-1 px-4 py-2.5 border border-field-line rounded-lg focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent resize-none min-h-[48px] max-h-32"
+            className="ticket-composer flex-1 px-4 py-2.5 border border-field-line rounded-lg focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent resize-none min-h-12 max-h-32"
             disabled={sending}
             rows={1}
           />

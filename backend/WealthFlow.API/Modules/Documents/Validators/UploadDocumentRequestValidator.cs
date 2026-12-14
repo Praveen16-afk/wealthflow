@@ -46,13 +46,11 @@ public class VerifyDocumentRequestValidator : AbstractValidator<VerifyDocumentRe
     public VerifyDocumentRequestValidator()
     {
         RuleFor(x => x.VerificationStatus)
-            .IsInEnum().WithMessage("Invalid verification status.")
-            .Must(s => s == DocumentVerificationStatus.Verified || s == DocumentVerificationStatus.Rejected)
-            .WithMessage("Verification status must be either Verified or Rejected.");
+            .IsInEnum().WithMessage("Invalid verification status.");
 
         RuleFor(x => x.Remarks)
             .MaximumLength(1000).WithMessage("Remarks cannot exceed 1000 characters.")
             .NotEmpty().WithMessage("Remarks are required when rejecting a document.")
-            .When(x => x.VerificationStatus == DocumentVerificationStatus.Rejected);
+            .When(x => x.VerificationStatus == DocumentVerificationStatus.Rejected, ApplyConditionTo.CurrentValidator);
     }
 }

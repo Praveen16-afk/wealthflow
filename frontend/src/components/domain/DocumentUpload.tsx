@@ -32,7 +32,7 @@ export function DocumentUpload({ applicationId, existingDocuments = [], onUpload
   }
 
   return <section className="panel">
-    <h2>KYC documents</h2>
+    <h2>KYC documents (at least one required)</h2>
     {error && <p role="alert" className="page-error">{error}</p>}
     {message && <p role="status" className="page-success">{message}</p>}
     {!disabled && <form className="form-grid" onSubmit={async event => {

@@ -15,6 +15,8 @@ export interface NotificationDto {
 export interface NotificationListDto {
   id: string
   title: string
+  message: string | null
+  referenceId: string | null
   type: string
   isRead: boolean
   createdAt: string

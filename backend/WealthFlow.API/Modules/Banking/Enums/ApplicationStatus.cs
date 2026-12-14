@@ -23,6 +23,9 @@ public static class ApplicationStatusExtensions
         _ => status.ToString()
     };
 
+    public static bool CanReviewDocuments(this ApplicationStatus status) =>
+        status is ApplicationStatus.Submitted or ApplicationStatus.UnderReview or ApplicationStatus.DocumentsRequested;
+
     public static bool IsTerminal(this ApplicationStatus status) =>
         status == ApplicationStatus.Approved || status == ApplicationStatus.Rejected;
 }

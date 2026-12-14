@@ -3,6 +3,7 @@ using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.Extensions.Options;
 using MimeKit;
+using WealthFlow.API.Modules.Banking.Enums;
 
 namespace WealthFlow.API.Modules.Identity.Services;
 
@@ -53,6 +54,64 @@ public sealed class TransactionalEmail(IOptions<EmailOptions> options, ILogger<T
             logger.LogWarning("Welcome email template could not be read.");
             return false;
         }
+    }
+
+    public Task<bool> SendApplicationStatusAsync(string address, string reference, string product, ApplicationStatus status)
+    {
+        var (subject, text, html) = ApplicationStatusMessage(reference, product, status);
+        return SendAsync(address, subject, text, html);
+    }
+
+    internal static (string Subject, string Text, string Html) ApplicationStatusMessage(
+        string reference, string product, ApplicationStatus status)
+    {
+        var message = status switch
+        {
+            ApplicationStatus.Submitted => "We received your application. We'll let you know when our team starts reviewing it.",
+            ApplicationStatus.UnderReview => "Our team has started reviewing your application. We'll notify you when a decision is made.",
+            ApplicationStatus.Approved => "We're pleased to confirm that your application has been approved.",
+            ApplicationStatus.Rejected => "We're sorry we couldn't approve your application. You can view the reason in your dashboard.",
+            _ => throw new ArgumentOutOfRangeException(nameof(status))
+        };
+        var label = status.ToDisplayString();
+        var heading = status == ApplicationStatus.Submitted ? "Application Submitted Successfully" : $"Application {label}";
+        var subject = $"WealthFlow – {heading}";
+        const string instruction = "Sign in to your WealthFlow dashboard and open My applications for details.";
+        const string disclaimer = "This is an automated notification. Please do not reply to this email.";
+        var text = $"""
+            {subject}
+
+            Dear customer,
+            {message}
+
+            Application reference: {reference}
+            Product: {product}
+            Status: {label}
+
+            {instruction}
+
+            Kind regards, The WealthFlow Team
+            {disclaimer}
+            """;
+        var encoder = HtmlEncoder.Default;
+        var html = $"""
+            <!doctype html><html lang="en"><meta charset="utf-8"><title>{encoder.Encode(heading)}</title>
+            <body style="margin:0;padding:24px;background:#f7f5ef;color:#0b1d3a;font:16px/1.5 Arial,sans-serif">
+              <div style="max-width:520px;margin:auto;padding:24px;background:#fff;border:1px solid #dde3e5">
+                <strong style="color:#0f766e;font-size:20px">WealthFlow</strong>
+                <h1 style="font-size:24px">{encoder.Encode(heading)}</h1>
+                <p>Dear customer,</p><p>{encoder.Encode(message)}</p>
+                <p style="background:#f0fdfa;padding:16px;border-left:4px solid #0f766e">
+                  Application reference: <strong>{encoder.Encode(reference)}</strong><br>
+                  Product: {encoder.Encode(product)}<br>Status: <strong>{encoder.Encode(label)}</strong>
+                </p>
+                <p>{instruction}</p>
+                <p>Kind regards,<br>The WealthFlow Team</p>
+                <p style="color:#526276;font-size:13px">{disclaimer}</p>
+              </div>
+            </body></html>
+            """;
+        return (subject, text, html);
     }
 
     private async Task<bool> SendAsync(string address, string subject, string text, string html)

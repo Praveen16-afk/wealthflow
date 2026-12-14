@@ -15,6 +15,8 @@ public record NotificationDto(
 public record NotificationListDto(
     Guid Id,
     string Title,
+    string? Message,
+    Guid? ReferenceId,
     string Type,
     bool IsRead,
     DateTime CreatedAt

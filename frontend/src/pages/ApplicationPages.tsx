@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react'
+import { isAxiosError } from 'axios'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { applicationApi } from '../api/applicationApi'
-import type { ReviewApplicationRequest } from '../api/applicationApi'
+import type { AdminApplicationDetailDto, ApplicationDto, ReviewApplicationRequest } from '../api/applicationApi'
 import { documentApi } from '../api/documentApi'
 import { productApi } from '../api/productApi'
 import { emptyOtp, OtpInput, useOtpCountdown } from '../components/common/OtpInput'
@@ -22,6 +23,7 @@ export function ApplicationList({ admin = false }: { admin?: boolean }) {
     <ul className="records">{state.data?.items.map(item => <li key={item.id}>
       <Link to={(admin ? '/admin/applications/' : '/applications/') + item.id}>{item.productName} · {item.referenceNumber}</Link>
       <p>{item.statusDisplay}</p>
+      {item.status === 'Rejected' && item.adminRemarks && <p>Rejection reason: {item.adminRemarks}</p>}
     </li>)}</ul>
     <div className="actions">
       {state.data?.hasPreviousPage && <button disabled={state.loading} onClick={() => setPage(page - 1)}>Previous</button>}
@@ -63,6 +65,7 @@ export function NewApplication() {
       <label>Purpose<input name="purpose" maxLength={500} /></label>
       <label>Employment status<input name="employment" maxLength={50} /></label>
       <label>Annual income (INR)<input name="income" type="number" min={0} step="0.01" /></label>
+      <p className="page-note">You can save a draft now. Upload at least one document before submitting it.</p>
       <button disabled={action.busy}>Create draft</button>
     </form>}
     <Link to="/profile">Manage your profile</Link>
@@ -72,27 +75,47 @@ export function NewApplication() {
 export function ApplicationDetail({ admin = false }: { admin?: boolean }) {
   const { id = '' } = useParams()
   const load = useCallback(async () => {
-    const application = requireData(await (admin ? applicationApi.getApplicationDetail(id) : applicationApi.getApplication(id)))
+    const application = requireData<ApplicationDto | AdminApplicationDetailDto>(
+      await (admin ? applicationApi.getApplicationDetail(id) : applicationApi.getApplication(id)))
     const docs = admin || application.status !== 'Draft' ? [] : requireData(await documentApi.getDocuments(id)).items
     return { application, docs }
   }, [admin, id])
   const state = usePageData(load)
   const action = useAction()
-  const [documentRemarks, setDocumentRemarks] = useState('')
+  const [rejection, setRejection] = useState<{ id: string; reason: string } | null>(null)
   const app = state.data?.application
 
   if (app?.id !== id) return <Page title="Application"><Feedback {...state} /></Page>
 
   const reviewActions: ReviewApplicationRequest['action'][] = app.status === 'Submitted' || app.status === 'DocumentsRequested'
     ? ['UnderReview']
-    : app.status === 'UnderReview' ? ['DocumentsRequested', 'Approved', 'Rejected'] : []
+    : app.status === 'UnderReview' ? ['Approved', 'Rejected'] : []
   const editable = app.status === 'Draft'
+  const review = admin && 'canReviewDocuments' in app ? app : null
+  const pending = app.documents.some(doc => doc.verificationStatus === 'Pending')
+  const busy = action.busy || state.loading
 
+  function saveReview(request: () => Promise<unknown>, success: string) {
+    if (busy) return
+    void action.run(async () => {
+      try {
+        await request()
+      } catch (error) {
+        if (isAxiosError(error) && error.response?.status === 409) {
+          setRejection(null)
+          state.reload()
+        }
+        throw error
+      }
+      setRejection(null)
+      state.reload()
+    }, success)
+  }
 
   return <Page title={app.productName}>
     <p>{app.referenceNumber} · {app.statusDisplay}{(admin || editable) && ' · ₹' + app.requestedAmount.toLocaleString('en-IN')}</p>
     {!admin && !editable && <p className="page-note">This application is read-only after submission.</p>}
-    {app.adminRemarks && <p>{app.adminRemarks}</p>}
+    {app.adminRemarks && <p>{app.status === 'Rejected' && 'Rejection reason: '}{app.adminRemarks}</p>}
     <Feedback {...state} error={action.error || state.error} message={action.message} />
     <section className="panel">
       <h2>Status history</h2>
@@ -102,15 +125,24 @@ export function ApplicationDetail({ admin = false }: { admin?: boolean }) {
       </li>)}</ol>
     </section>
     {!admin && editable && <>
+      {app.documents.length === 0 && <p className="page-note">
+        Please upload the required documents before submitting your application.
+      </p>}
       <DocumentUpload applicationId={id} existingDocuments={state.data?.docs} onUploadComplete={state.reload} />
-      <ApplicationSubmission key={id} applicationId={id} reload={state.reload} />
+      <ApplicationSubmission key={id} applicationId={id} reload={state.reload} ready={!state.loading && app.documents.length > 0} />
     </>}
-    {admin && <section className="panel">
-      <h2>Review documents</h2>
-      <label>Reason for document rejection<input value={documentRemarks} onChange={event => setDocumentRemarks(event.target.value)} /></label>
+    {(review || !editable) && <section className="panel">
+      <h2>{!pending && app.documents.length > 0 ? 'Reviewed Documents' : review?.canReviewDocuments ? 'Review Documents' : 'Documents'}</h2>
       {app.documents.length === 0 && <p>No documents uploaded.</p>}
       <ul className="records">{app.documents.map(doc => <li key={doc.id}>
-        <strong>{doc.fileName}</strong><p>{doc.verificationStatusDisplay}</p>
+        <strong>{doc.fileName}</strong>
+        <p>{doc.documentTypeDisplay} · {doc.verificationStatusDisplay}</p>
+        {doc.verificationStatus === 'Rejected' && doc.verificationRemarks &&
+          <p className="whitespace-pre-wrap">Rejection reason: {doc.verificationRemarks}</p>}
+        {(doc.verifiedByUserEmail || doc.verifiedAt) && <p className="page-note">
+          Reviewed{doc.verifiedByUserEmail && ' by ' + doc.verifiedByUserEmail}
+          {doc.verifiedAt && ' · ' + new Date(doc.verifiedAt).toLocaleString()}
+        </p>}
         <div className="actions">
           <button disabled={action.busy} onClick={() => void action.run(async () => {
             const blob = await documentApi.downloadDocument(id, doc.id)
@@ -121,34 +153,54 @@ export function ApplicationDetail({ admin = false }: { admin?: boolean }) {
             link.click()
             setTimeout(() => URL.revokeObjectURL(url), 1000)
           })}>Download</button>
-          {(['Verified', 'Rejected'] as const).map(status => <button key={status} disabled={action.busy || doc.verificationStatus === status || (status === 'Rejected' && !documentRemarks.trim())}
-            onClick={() => void action.run(async () => {
-              await documentApi.verifyDocument(doc.id, { verificationStatus: status, remarks: documentRemarks.trim() || undefined })
-              state.reload()
-            }, 'Document review saved.')}>{status === 'Verified' ? 'Verify' : 'Reject document'}</button>)}
+          {review?.canReviewDocuments && doc.verificationStatus === 'Pending' && rejection?.id !== doc.id && <>
+            <button disabled={busy} onClick={() => saveReview(
+              () => documentApi.verifyDocument(doc.id, { verificationStatus: 'Verified' }), 'Document verified.')}>Verify</button>
+            <button disabled={busy} onClick={() => setRejection({ id: doc.id, reason: '' })}>Reject Document</button>
+          </>}
         </div>
+        {review?.canReviewDocuments && doc.verificationStatus === 'Pending' && rejection?.id === doc.id &&
+          <form className="form-grid mt-3" onSubmit={event => {
+            event.preventDefault()
+            const remarks = rejection.reason.trim()
+            if (remarks) saveReview(() => documentApi.verifyDocument(doc.id, { verificationStatus: 'Rejected', remarks }), 'Document and application rejected.')
+          }}>
+            <p>Rejecting this document also rejects the application. This decision is final.</p>
+            <label>Reason for rejecting {doc.fileName}
+              <textarea required maxLength={1000} autoFocus disabled={busy} value={rejection.reason}
+                onChange={event => setRejection({ id: doc.id, reason: event.target.value })} />
+            </label>
+            <div className="actions">
+              <button disabled={busy || !rejection.reason.trim()}>Confirm rejection</button>
+              <button type="button" disabled={busy} onClick={() => setRejection(null)}>Cancel</button>
+            </div>
+          </form>}
       </li>)}</ul>
     </section>}
-    {admin && reviewActions.length > 0 && <form className="panel form-grid" onSubmit={event => {
+    {review && reviewActions.length > 0 && <form key={app.status} className="panel form-grid" onSubmit={event => {
       event.preventDefault()
       const values = new FormData(event.currentTarget)
-      void action.run(async () => {
-        await applicationApi.reviewApplication(id, {
-          action: String(values.get('decision')) as ReviewApplicationRequest['action'],
-          remarks: String(values.get('remarks')).trim() || undefined,
-        })
-        state.reload()
-      }, 'Review saved.')
+      saveReview(() => applicationApi.reviewApplication(id, {
+        action: String(values.get('decision')) as ReviewApplicationRequest['action'],
+        remarks: String(values.get('remarks')).trim() || undefined,
+      }), 'Review saved.')
     }}>
-      <label>Decision<select name="decision">{reviewActions.map(value =>
-        <option key={value} value={value}>{({ UnderReview: 'Start review', DocumentsRequested: 'Request documents', Approved: 'Approve', Rejected: 'Reject' })[value]}</option>)}</select></label>
-      <label>Remarks<textarea name="remarks" /></label>
-      <button disabled={action.busy || state.loading}>Save decision</button>
+      {app.status === 'UnderReview' && review.outstandingDocuments.length > 0 && <p className="page-note">
+        Approval requires at least one document and verification of every upload.
+      </p>}
+      <label>Decision<select name="decision" required defaultValue={reviewActions.length === 1 ? 'UnderReview' : ''} disabled={busy}>
+        {reviewActions.length > 1 && <option value="" disabled>Select a decision</option>}
+        {reviewActions.map(value =>
+        <option key={value} value={value} disabled={value === 'Approved' && review.outstandingDocuments.length > 0}>
+          {({ UnderReview: 'Start Review', Approved: 'Approve', Rejected: 'Reject' })[value]}
+        </option>)}</select></label>
+      <label>Remarks (required for rejection)<textarea name="remarks" maxLength={2000} /></label>
+      <button disabled={busy}>Save decision</button>
     </form>}
   </Page>
 }
 
-function ApplicationSubmission({ applicationId, reload }: { applicationId: string; reload: () => void }) {
+function ApplicationSubmission({ applicationId, reload, ready }: { applicationId: string; reload: () => void; ready: boolean }) {
   const [digits, setDigits] = useState(emptyOtp)
   const [delivery, setDelivery] = useState('')
   const countdown = useOtpCountdown()
@@ -160,20 +212,20 @@ function ApplicationSubmission({ applicationId, reload }: { applicationId: strin
     <Feedback error={action.error} message={action.message || delivery} />
     <form className="form-grid" onSubmit={event => {
       event.preventDefault()
-      if (digits.some(digit => !digit)) return
+      if (!ready || action.busy || digits.some(digit => !digit)) return
       void action.run(async () => {
         await applicationApi.submitApplication(applicationId, digits.join(''))
         reload()
       }, 'Application submitted.')
     }}>
-      <button type="button" disabled={action.busy || countdown.seconds > 0} onClick={() => void action.run(async () => {
+      <button type="button" disabled={!ready || action.busy || countdown.seconds > 0} onClick={() => void action.run(async () => {
         const response = await applicationApi.requestSubmissionOtp(applicationId)
         setDelivery(response.message)
         setDigits(emptyOtp())
         countdown.start()
       })}>{countdown.seconds ? `Resend in ${countdown.seconds}s` : 'Send email code'}</button>
-      <OtpInput digits={digits} onChange={setDigits} disabled={action.busy} />
-      <button disabled={action.busy || digits.some(digit => !digit)}>Verify and submit</button>
+      <OtpInput digits={digits} onChange={setDigits} disabled={!ready || action.busy} />
+      <button disabled={!ready || action.busy || digits.some(digit => !digit)}>Verify and submit</button>
     </form>
   </section>
 }

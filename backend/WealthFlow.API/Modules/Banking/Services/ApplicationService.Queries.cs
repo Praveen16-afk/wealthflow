@@ -54,6 +54,7 @@ public partial class ApplicationService
                 a.RequestedAmount,
                 a.Status,
                 a.Status.ToDisplayString(),
+                a.Status == ApplicationStatus.Rejected ? a.AdminRemarks : null,
                 a.SubmittedAt,
                 a.CreatedAt
             ))
@@ -97,10 +98,11 @@ public partial class ApplicationService
             ))
             .ToListAsync(cancellationToken);
 
-    private Task<List<ApplicationDocumentDto>> DocumentsAsync(Guid applicationId, CancellationToken cancellationToken) =>
+    private Task<List<ApplicationDocumentDto>> DocumentsAsync(Application application, CancellationToken cancellationToken, bool admin = false) =>
         _dbContext.Documents
-            .Where(d => d.ApplicationId == applicationId)
+            .Where(d => d.ApplicationId == application.Id && d.CustomerProfileId == application.CustomerProfileId)
             .OrderByDescending(d => d.UploadedAt)
+            .ThenByDescending(d => d.Id)
             .Select(d => new ApplicationDocumentDto(
                 d.Id,
                 d.DocumentType,
@@ -109,9 +111,16 @@ public partial class ApplicationService
                 d.VerificationStatus,
                 d.VerificationStatus.ToDisplayString(),
                 d.UploadedAt,
-                d.VerifiedAt
+                d.VerifiedAt,
+                d.VerificationRemarks,
+                admin && d.VerifiedByUser != null ? d.VerifiedByUser.Email : null
             ))
             .ToListAsync(cancellationToken);
+
+    private static string[] OutstandingDocuments(IReadOnlyList<ApplicationDocumentDto> documents) =>
+        documents.Count == 0 ? ["At least one document"] : documents
+            .Where(d => d.VerificationStatus != DocumentVerificationStatus.Verified)
+            .Select(d => d.FileName).ToArray();
 
     public async Task<PagedResult<AdminApplicationListDto>> GetAllApplicationsAsync(int pageNumber, int pageSize, ApplicationStatus? status, CancellationToken cancellationToken = default)
     {
@@ -143,6 +152,7 @@ public partial class ApplicationService
                 a.RequestedAmount,
                 a.Status,
                 a.Status.ToDisplayString(),
+                a.Status == ApplicationStatus.Rejected ? a.AdminRemarks : null,
                 a.SubmittedAt,
                 a.CreatedAt
             ))
@@ -171,7 +181,7 @@ public partial class ApplicationService
         }
 
         var statusHistory = await HistoryAsync(applicationId, cancellationToken);
-        var documents = await DocumentsAsync(applicationId, cancellationToken);
+        var documents = await DocumentsAsync(application, cancellationToken, admin: true);
         var profile = application.CustomerProfile;
         var addressParts = new[] { profile.AddressLine1, profile.AddressLine2, profile.City, profile.State, profile.PostalCode, profile.Country };
 
@@ -199,14 +209,16 @@ public partial class ApplicationService
             application.CreatedAt,
             application.UpdatedAt,
             statusHistory,
-            documents
+            documents,
+            application.Status.CanReviewDocuments(),
+            OutstandingDocuments(documents)
         );
     }
 
     private async Task<ApplicationDto> GetApplicationDtoAsync(Application application, CancellationToken cancellationToken)
     {
         var statusHistory = await HistoryAsync(application.Id, cancellationToken);
-        var documents = await DocumentsAsync(application.Id, cancellationToken);
+        var documents = await DocumentsAsync(application, cancellationToken);
         return new ApplicationDto(
             application.Id,
             application.ReferenceNumber,
@@ -225,7 +237,8 @@ public partial class ApplicationService
             application.CreatedAt,
             application.UpdatedAt,
             statusHistory,
-            documents
+            documents,
+            documents.Count == 0 ? ["At least one document"] : []
         );
     }
 }

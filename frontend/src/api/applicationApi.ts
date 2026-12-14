@@ -21,6 +21,7 @@ export interface ApplicationDto {
   updatedAt: string | null
   statusHistory: ApplicationStatusHistoryDto[]
   documents: ApplicationDocumentDto[]
+  missingDocuments: string[]
 }
 
 export interface ApplicationListDto {
@@ -31,6 +32,7 @@ export interface ApplicationListDto {
   requestedAmount: number
   status: ApplicationStatus
   statusDisplay: string
+  adminRemarks: string | null
   submittedAt: string | null
   createdAt: string
 }
@@ -51,7 +53,7 @@ export interface UpdateApplicationRequest {
 }
 
 export interface ReviewApplicationRequest {
-  action: 'UnderReview' | 'Approved' | 'Rejected' | 'DocumentsRequested'
+  action: 'UnderReview' | 'Approved' | 'Rejected'
   remarks?: string
 }
 
@@ -76,6 +78,8 @@ export interface ApplicationDocumentDto {
   verificationStatusDisplay: string
   uploadedAt: string
   verifiedAt: string | null
+  verificationRemarks: string | null
+  verifiedByUserEmail: string | null
 }
 
 export interface AdminApplicationListDto {
@@ -89,6 +93,7 @@ export interface AdminApplicationListDto {
   requestedAmount: number
   status: ApplicationStatus
   statusDisplay: string
+  adminRemarks: string | null
   submittedAt: string | null
   createdAt: string
 }
@@ -118,6 +123,8 @@ export interface AdminApplicationDetailDto {
   updatedAt: string | null
   statusHistory: ApplicationStatusHistoryDto[]
   documents: ApplicationDocumentDto[]
+  canReviewDocuments: boolean
+  outstandingDocuments: string[]
 }
 
 export interface PagedResult<T> {

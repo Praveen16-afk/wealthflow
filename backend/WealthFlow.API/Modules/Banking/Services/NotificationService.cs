@@ -55,6 +55,8 @@ public class NotificationService : INotificationService
             .Select(n => new NotificationListDto(
                 n.Id,
                 n.Title,
+                n.Type == "ApplicationRejected" ? n.Message : null,
+                n.ReferenceId,
                 n.Type,
                 n.IsRead,
                 n.CreatedAt

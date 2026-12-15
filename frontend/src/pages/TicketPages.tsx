@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { aiApi } from '../api/aiApi'
-import { ticketApi } from '../api/ticketApi'
-import type { AISummaryDto, TicketCategory, TicketStatus } from '../api/ticketApi'
+import { ticketApi, ticketStatuses } from '../api/ticketApi'
+import type { AISummaryDto, TicketCategory } from '../api/ticketApi'
 import { TicketThread } from '../components/domain/TicketThread'
 import { useAuth } from '../hooks/useAuth'
 import { Feedback, Page } from './Page'
@@ -18,8 +18,7 @@ export function TicketList({ staff = false }: { staff?: boolean }) {
   const navigate = useNavigate()
   const [query, setQuery] = useSearchParams()
   const page = Math.max(1, Math.trunc(Number(query.get('page')) || 1))
-  const statuses: TicketStatus[] = ['Open', 'InProgress', 'Resolved', 'Closed']
-  const status = statuses.find(value => value === query.get('status'))
+  const status = ticketStatuses.find(value => value === query.get('status'))
   const load = useCallback(async () => requireData(await ticketApi.getTickets({ pageNumber: page, status })), [page, status])
   const setPage = (next: number) => setQuery(previous => {
     const updated = new URLSearchParams(previous)
@@ -52,7 +51,7 @@ export function TicketList({ staff = false }: { staff?: boolean }) {
     <label>Ticket history
       <select value={status ?? ''} onChange={event => setQuery(event.target.value ? { status: event.target.value } : {})}>
         <option value="">All statuses</option>
-        {statuses.map(value => <option key={value} value={value}>{value === 'InProgress' ? 'In progress' : value}</option>)}
+        {ticketStatuses.map(value => <option key={value} value={value}>{value === 'InProgress' ? 'In progress' : value}</option>)}
       </select>
     </label>
     {state.data?.items.length === 0 && <p>No tickets found.</p>}
@@ -98,7 +97,6 @@ export function TicketDetail({ staff = false }: { staff?: boolean }) {
   const outdated = analysis?.isOutdated || (analysis?.isLocal && summary?.isOutdated)
   const fallback = latest?.data.isLocal && !latest.data.isOutdated
   const buttonLabel = fallback || generation.error ? 'Retry ticket analysis' : 'Generate ticket analysis'
-  const nextStatuses = (['Open', 'InProgress', 'Resolved', 'Closed'] as const).filter(value => value !== ticket.status)
 
   async function refreshAfter<T>(request: Promise<T>) {
     try {
@@ -123,15 +121,16 @@ export function TicketDetail({ staff = false }: { staff?: boolean }) {
       <h2>Ticket status</h2>
       <form className="actions" onSubmit={event => {
         event.preventDefault()
-        const status = String(new FormData(event.currentTarget).get('status')) as TicketStatus
+        const status = new FormData(event.currentTarget).get('status')
+        if (status !== 'InProgress' && status !== 'Closed') return
         void action.run(async () => {
           await refreshAfter(ticketApi.updateTicketStatus(id, { status }))
           setResult(null)
         }, 'Ticket status saved.')
       }}>
         <label>Status<select name="status" required key={ticket.status} defaultValue=""><option value="" disabled>Select a new status</option>
-          {nextStatuses.map(value =>
-            <option key={value} value={value}>{value === 'InProgress' ? 'In progress' : value}</option>)}
+          {ticket.status === 'Open' && <option value="InProgress">In Progress</option>}
+          <option value="Closed">Closed</option>
         </select></label>
         <button disabled={busy}>Update status</button>
       </form>

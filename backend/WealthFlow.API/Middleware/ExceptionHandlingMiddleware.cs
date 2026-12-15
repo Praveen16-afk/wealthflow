@@ -32,7 +32,7 @@ public class ExceptionHandlingMiddleware
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "An unhandled exception occurred: {Message}", ex.Message);
+            _logger.LogError("Request failed with {FailureType}.", ex.GetType().Name);
             await HandleExceptionAsync(context, ex);
         }
     }

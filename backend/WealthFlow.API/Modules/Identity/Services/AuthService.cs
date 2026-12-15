@@ -342,7 +342,7 @@ public class AuthService : IAuthService
                 token.RevokedAtUtc = DateTime.UtcNow;
                 token.ReasonRevoked = "Explicitly revoked by client";
                 await _dbContext.SaveChangesAsync(cancellationToken);
-                _logger.LogInformation("Refresh token {TokenId} revoked.", token.Id);
+                _logger.LogInformation("Refresh token revoked.");
             }
         }
         else if (userId.HasValue)

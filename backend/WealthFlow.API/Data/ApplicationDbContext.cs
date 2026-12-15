@@ -114,6 +114,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
             entity.HasIndex(a => a.Status);
             entity.HasIndex(a => a.CreatedAt);
 
+            // A draft edit or file upload racing submission must invalidate the earlier read.
+            entity.Property(a => a.UpdatedAt).IsConcurrencyToken();
+
             entity.Property(a => a.ReferenceNumber).IsRequired().HasMaxLength(30);
             entity.Property(a => a.RequestedAmount).HasColumnType("decimal(18,2)").IsRequired();
             entity.Property(a => a.Purpose).HasMaxLength(500);

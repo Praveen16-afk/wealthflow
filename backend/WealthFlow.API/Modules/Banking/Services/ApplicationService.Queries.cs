@@ -17,7 +17,7 @@ public partial class ApplicationService
 
     private async Task<Application> OwnedApplicationAsync(Guid userId, Guid applicationId, CancellationToken token)
     {
-        var application = await _dbContext.Applications.Include(a => a.Product)
+        var application = await _dbContext.Applications.Include(a => a.Product).Include(a => a.CustomerProfile)
             .SingleOrDefaultAsync(a => a.Id == applicationId && a.CustomerProfile.UserId == userId, token);
         if (application != null) return application;
 
@@ -195,7 +195,9 @@ public partial class ApplicationService
             profile.PhoneNumber,
             string.Join(", ", addressParts.Where(p => !string.IsNullOrWhiteSpace(p))),
             application.ProductId,
-            application.Product!.Name,
+            application.Product.Code,
+            ProductDetails.Read(application.ProductDetails),
+            application.Product.Name,
             application.Product.Category,
             application.RequestedAmount,
             application.Purpose,
@@ -223,7 +225,9 @@ public partial class ApplicationService
             application.Id,
             application.ReferenceNumber,
             application.ProductId,
-            application.Product!.Name,
+            application.Product.Code,
+            ProductDetails.Read(application.ProductDetails),
+            application.Product.Name,
             application.Product.Category,
             application.RequestedAmount,
             application.Purpose,

@@ -44,6 +44,13 @@ public class CustomerProfile
     [MaxLength(50)]
     public string? EmploymentStatus { get; set; }
 
+    [MaxLength(100)]
+    public string? Occupation { get; set; }
+
+    // Protected synthetic identifiers. Only masked values leave the profile service.
+    public string? AadhaarNumber { get; set; }
+    public string? PANNumber { get; set; }
+
     [Column(TypeName = "decimal(18,2)")]
     public decimal? AnnualIncome { get; set; }
 

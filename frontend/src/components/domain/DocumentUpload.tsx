@@ -13,8 +13,25 @@ interface DocumentUploadProps {
 export function DocumentUpload({ applicationId, existingDocuments = [], onUploadComplete, disabled }: DocumentUploadProps) {
   const fieldId = useId()
   const [busy, setBusy] = useState(false)
+  const [deleting, setDeleting] = useState<string>()
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+
+  async function remove(doc: DocumentDto) {
+    if (!window.confirm(`Delete “${doc.fileName}” from this draft? This cannot be undone.`)) return
+    setDeleting(doc.id)
+    setError('')
+    setMessage('')
+    try {
+      await documentApi.deleteDocument(applicationId, doc.id)
+      setMessage('Document deleted. If you already requested a code, request a new one.')
+    } catch (reason) {
+      setError(apiError(reason))
+    } finally {
+      setDeleting(undefined)
+      onUploadComplete?.()
+    }
+  }
 
   async function download(doc: DocumentDto) {
     setError('')
@@ -67,13 +84,19 @@ export function DocumentUpload({ applicationId, existingDocuments = [], onUpload
       <label htmlFor={fieldId}>Synthetic document (PDF, JPEG, or PNG)
         <input id={fieldId} type="file" name="file" accept=".pdf,.jpg,.jpeg,.png" required />
       </label>
-      <button disabled={busy}>{busy ? 'Uploading…' : 'Upload document'}</button>
+      <button disabled={busy || !!deleting}>{busy ? 'Uploading…' : 'Upload document'}</button>
     </form>}
     {existingDocuments.length === 0 && <p>No documents uploaded.</p>}
     <ul className="records">{existingDocuments.map(doc => <li key={doc.id}>
       <strong>{doc.fileName}</strong>
       <p>{doc.documentTypeDisplay} · {doc.verificationStatusDisplay}</p>
-      <button onClick={() => void download(doc)}>Download</button>
+      <div className="actions">
+        <button disabled={deleting === doc.id} onClick={() => void download(doc)}>Download</button>
+        <button className="enabled:bg-transparent! enabled:text-danger! enabled:hover:bg-danger-soft!"
+          disabled={disabled || busy || !!deleting} onClick={() => void remove(doc)}>
+          {deleting === doc.id ? 'Deleting…' : 'Delete'}
+        </button>
+      </div>
     </li>)}</ul>
   </section>
 }

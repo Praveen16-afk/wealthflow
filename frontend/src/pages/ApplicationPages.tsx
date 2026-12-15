@@ -4,6 +4,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { applicationApi } from '../api/applicationApi'
 import type { AdminApplicationDetailDto, ApplicationDto, ReviewApplicationRequest } from '../api/applicationApi'
 import { documentApi } from '../api/documentApi'
+import { profileApi } from '../api/profileApi'
+import { ProductFields, readProductFields } from '../components/domain/ProductFields'
 import { productApi } from '../api/productApi'
 import { emptyOtp, OtpInput, useOtpCountdown } from '../components/common/OtpInput'
 import { DocumentUpload } from '../components/domain/DocumentUpload'
@@ -32,40 +34,51 @@ export function ApplicationList({ admin = false }: { admin?: boolean }) {
   </Page>
 }
 
+function EmploymentSummary({ employmentStatus, occupation, annualIncome }: {
+  employmentStatus?: string | null; occupation?: string | null; annualIncome?: number | null
+}) {
+  return <p className="page-note">
+    Employment: {employmentStatus || '—'} · Occupation: {occupation || '—'} · Annual income: {annualIncome == null ? '—' : '₹' + annualIncome.toLocaleString('en-IN')}
+  </p>
+}
+
 export function NewApplication() {
   const [query] = useSearchParams()
   const productId = query.get('product') ?? ''
   const navigate = useNavigate()
-  const load = useCallback(async () => productId ? requireData(await productApi.getProduct(productId)) : null, [productId])
+  const load = useCallback(async () => {
+    if (!productId) return null
+    const product = requireData(await productApi.getProduct(productId))
+    try {
+      return { product, profile: requireData(await profileApi.getProfile()) }
+    } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 404) return { product, profile: null }
+      throw error
+    }
+  }, [productId])
   const state = usePageData(load)
   const action = useAction()
-  const product = state.data
+  const product = state.data?.product
+  const profile = state.data?.profile
 
   return <Page title={product ? 'Apply for ' + product.name : 'New application'}>
     <Feedback {...state} error={action.error || state.error} />
     {!productId && <Link to="/products">Choose a banking product</Link>}
     {product?.description && <p>{product.description}</p>}
     {product?.eligibilityRequirements && <p>{product.eligibilityRequirements}</p>}
-    {product?.isActive && <form className="panel form-grid" onSubmit={event => {
+    {product && !profile && <p>Create a customer profile to save a draft.</p>}
+    {product?.isActive && profile && <form key={product.id} className="panel form-grid" onSubmit={event => {
       event.preventDefault()
-      const fields = new FormData(event.currentTarget)
+      const form = event.currentTarget
       void action.run(async () => {
-        const draft = requireData(await applicationApi.createApplication({
-          productId,
-          requestedAmount: Number(fields.get('amount')),
-          purpose: String(fields.get('purpose')).trim() || undefined,
-          employmentStatus: String(fields.get('employment')).trim() || undefined,
-          annualIncome: fields.get('income') ? Number(fields.get('income')) : undefined,
-        }))
+        const productDetails = readProductFields(product.code, form)
+        const draft = requireData(await applicationApi.createApplication({ productId: product.id, productDetails }))
         navigate('/applications/' + draft.id)
       })
     }}>
-      <label>Requested amount (INR)<input name="amount" type="number" required step="0.01"
-        min={Math.max(0.01, product.minAmount ?? 0)} max={product.maxAmount ?? undefined} /></label>
-      <label>Purpose<input name="purpose" maxLength={500} /></label>
-      <label>Employment status<input name="employment" maxLength={50} /></label>
-      <label>Annual income (INR)<input name="income" type="number" min={0} step="0.01" /></label>
-      <p className="page-note">You can save a draft now. Upload at least one document before submitting it.</p>
+      {['PLOAN-001', 'CC-001'].includes(product.code) && <EmploymentSummary {...profile} />}
+      <ProductFields code={product.code} employment={profile.employmentStatus} />
+      <p className="page-note">You can save incomplete details. Complete all required fields and upload at least one document before submission.</p>
       <button disabled={action.busy}>Create draft</button>
     </form>}
     <Link to="/profile">Manage your profile</Link>
@@ -78,12 +91,15 @@ export function ApplicationDetail({ admin = false }: { admin?: boolean }) {
     const application = requireData<ApplicationDto | AdminApplicationDetailDto>(
       await (admin ? applicationApi.getApplicationDetail(id) : applicationApi.getApplication(id)))
     const docs = admin || application.status !== 'Draft' ? [] : requireData(await documentApi.getDocuments(id)).items
-    return { application, docs }
+    const profile = !admin && application.status === 'Draft' ? requireData(await profileApi.getProfile()) : null
+    return { application, docs, profile }
   }, [admin, id])
   const state = usePageData(load)
   const action = useAction()
   const [rejection, setRejection] = useState<{ id: string; reason: string } | null>(null)
   const app = state.data?.application
+  const profile = state.data?.profile
+  const [dirty, setDirty] = useState(false)
 
   if (app?.id !== id) return <Page title="Application"><Feedback {...state} /></Page>
 
@@ -113,10 +129,37 @@ export function ApplicationDetail({ admin = false }: { admin?: boolean }) {
   }
 
   return <Page title={app.productName}>
-    <p>{app.referenceNumber} · {app.statusDisplay}{(admin || editable) && ' · ₹' + app.requestedAmount.toLocaleString('en-IN')}</p>
+    <p>{app.referenceNumber} · {app.statusDisplay}</p>
+    {review && <p>{review.customerFirstName} {review.customerLastName} · {review.customerEmail}</p>}
     {!admin && !editable && <p className="page-note">This application is read-only after submission.</p>}
     {app.adminRemarks && <p>{app.status === 'Rejected' && 'Rejection reason: '}{app.adminRemarks}</p>}
     <Feedback {...state} error={action.error || state.error} message={action.message} />
+    {!app.productDetails && <section className="panel">
+      <h2>Original application details</h2>
+      <p>Requested amount: ₹{app.requestedAmount.toLocaleString('en-IN')} · Purpose: {app.purpose || '—'}</p>
+      <EmploymentSummary {...app} />
+      {editable && <p>Confirm the correct product information below before submission.</p>}
+    </section>}
+    {editable && profile ? <form key={id + app.updatedAt} className="panel form-grid" onChange={() => setDirty(true)}
+      onSubmit={event => {
+        event.preventDefault()
+        const form = event.currentTarget
+        saveReview(async () => {
+          await applicationApi.updateApplication(id, { productDetails: readProductFields(app.productCode, form) })
+          setDirty(false)
+        }, 'Draft saved. Request a new code after any changes.')
+      }}>
+      <h2>Application details</h2>
+      {!profile.isComplete && <p><Link to="/profile">Complete your profile</Link> before submission.</p>}
+      {['PLOAN-001', 'CC-001'].includes(app.productCode) && <EmploymentSummary {...profile} />}
+      <ProductFields code={app.productCode} details={app.productDetails} employment={profile.employmentStatus} />
+      <button disabled={busy || !dirty}>Save draft</button>
+      {dirty && <p className="page-note">Save your changes before uploading documents or requesting a new code.</p>}
+    </form> : app.productDetails && <section className="panel form-grid">
+      <h2>Application details</h2>
+      {app.employmentStatus && <EmploymentSummary {...app} occupation={app.productDetails.occupation} />}
+      <ProductFields code={app.productCode} details={app.productDetails} employment={app.employmentStatus} readOnly />
+    </section>}
     <section className="panel">
       <h2>Status history</h2>
       <ol className="records">{app.statusHistory.map(item => <li key={item.id}>
@@ -128,8 +171,9 @@ export function ApplicationDetail({ admin = false }: { admin?: boolean }) {
       {app.documents.length === 0 && <p className="page-note">
         Please upload the required documents before submitting your application.
       </p>}
-      <DocumentUpload applicationId={id} existingDocuments={state.data?.docs} onUploadComplete={state.reload} />
-      <ApplicationSubmission key={id} applicationId={id} reload={state.reload} ready={!state.loading && app.documents.length > 0} />
+      <DocumentUpload disabled={dirty || busy} applicationId={id} existingDocuments={state.data?.docs} onUploadComplete={state.reload} />
+      <ApplicationSubmission key={id + app.updatedAt} applicationId={id} reload={state.reload}
+        ready={!busy && !dirty && !!profile?.isComplete && !!app.productDetails && app.documents.length > 0} />
     </>}
     {(review || !editable) && <section className="panel">
       <h2>{!pending && app.documents.length > 0 ? 'Reviewed Documents' : review?.canReviewDocuments ? 'Review Documents' : 'Documents'}</h2>

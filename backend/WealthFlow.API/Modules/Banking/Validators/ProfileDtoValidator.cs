@@ -3,114 +3,49 @@ using WealthFlow.API.Modules.Banking.DTOs;
 
 namespace WealthFlow.API.Modules.Banking.Validators;
 
-public class CreateProfileRequestValidator : AbstractValidator<CreateProfileRequest>
+internal static class Employment
 {
-    public CreateProfileRequestValidator()
+    internal static bool Working(string? status) => status is "Salaried" or "Self-employed";
+    internal static bool Valid(string? status) => Working(status) ||
+        status is "Student" or "Retired" or "Unemployed" or "Homemaker" or "Other";
+}
+
+public abstract class ProfileValidator<T> : AbstractValidator<T> where T : ProfileRequest
+{
+    protected ProfileValidator()
     {
-        RuleFor(x => x.FirstName)
-            .NotEmpty().WithMessage("First name is required.")
-            .MaximumLength(100).WithMessage("First name cannot exceed 100 characters.");
-
-        RuleFor(x => x.LastName)
-            .NotEmpty().WithMessage("Last name is required.")
-            .MaximumLength(100).WithMessage("Last name cannot exceed 100 characters.");
-
-        RuleFor(x => x.PhoneNumber)
-            .NotEmpty().WithMessage("Phone number is required.")
-            .MaximumLength(20).WithMessage("Phone number cannot exceed 20 characters.")
-            .Matches(@"^[\d\s\-\+\(\)]*$").WithMessage("Phone number contains invalid characters.");
-
-        RuleFor(x => x.DateOfBirth)
-            .NotNull().WithMessage("Date of birth is required.")
-            .LessThan(DateTime.Today).WithMessage("Date of birth must be in the past.")
-            .GreaterThan(DateTime.Today.AddYears(-120)).WithMessage("Date of birth is not valid.");
-
-        RuleFor(x => x.AddressLine1)
-            .NotEmpty().WithMessage("Address line 1 is required.")
-            .MaximumLength(200).WithMessage("Address line 1 cannot exceed 200 characters.");
-
-        RuleFor(x => x.AddressLine2)
-            .NotEmpty().WithMessage("Address line 2 is required.")
-            .MaximumLength(200).WithMessage("Address line 2 cannot exceed 200 characters.");
-
-        RuleFor(x => x.City)
-            .NotEmpty().WithMessage("City is required.")
-            .MaximumLength(100).WithMessage("City cannot exceed 100 characters.");
-
-        RuleFor(x => x.State)
-            .NotEmpty().WithMessage("State is required.")
-            .MaximumLength(100).WithMessage("State cannot exceed 100 characters.");
-
-        RuleFor(x => x.PostalCode)
-            .NotEmpty().WithMessage("Postal code is required.")
-            .MaximumLength(20).WithMessage("Postal code cannot exceed 20 characters.");
-
-        RuleFor(x => x.Country)
-            .NotEmpty().WithMessage("Country is required.")
-            .MaximumLength(100).WithMessage("Country cannot exceed 100 characters.");
-
-        RuleFor(x => x.EmploymentStatus)
-            .NotEmpty().WithMessage("Employment status is required.")
-            .MaximumLength(50).WithMessage("Employment status cannot exceed 50 characters.");
-
-        RuleFor(x => x.AnnualIncome)
-            .NotNull().WithMessage("Annual income is required.")
-            .GreaterThanOrEqualTo(0).WithMessage("Annual income cannot be negative.");
+        RuleFor(x => x.FirstName).NotEmpty().MaximumLength(100);
+        RuleFor(x => x.LastName).NotEmpty().MaximumLength(100);
+        RuleFor(x => x.Country).Equal("India").WithMessage("This demo supports India only.");
+        RuleFor(x => x.PhoneNumber).NotEmpty().Matches(@"\A(?:\+91[ -]?)?[6-9][0-9]{9}\z")
+            .WithMessage("Enter a 10-digit Indian mobile number, optionally prefixed with +91.");
+        RuleFor(x => x.DateOfBirth).NotNull().LessThan(DateTime.Today).GreaterThan(DateTime.Today.AddYears(-120));
+        RuleFor(x => x.AddressLine1).NotEmpty().MaximumLength(200);
+        RuleFor(x => x.AddressLine2).MaximumLength(200);
+        RuleFor(x => x.City).NotEmpty().MaximumLength(100);
+        RuleFor(x => x.State).NotEmpty().MaximumLength(100);
+        RuleFor(x => x.PostalCode).NotEmpty().Matches(@"\A[1-9][0-9]{5}\z")
+            .WithMessage("Enter a six-digit Indian postal code.");
+        RuleFor(x => x.EmploymentStatus).Must(Employment.Valid).WithMessage("Select an employment status.");
+        RuleFor(x => x.Occupation).MaximumLength(100);
+        RuleFor(x => x.AnnualIncome).GreaterThanOrEqualTo(0).PrecisionScale(18, 2, true);
+        When(x => Employment.Working(x.EmploymentStatus), () =>
+        {
+            RuleFor(x => x.Occupation).NotEmpty();
+            RuleFor(x => x.AnnualIncome).NotNull();
+        });
+        RuleFor(x => x.AadhaarNumber).Matches(@"\A[0-9]{12}\z")
+            .WithMessage("Enter a 12-digit synthetic Aadhaar number.");
+        RuleFor(x => x.PanNumber).Matches(@"\A[A-Za-z]{5}[0-9]{4}[A-Za-z]\z")
+            .WithMessage("Synthetic PAN must contain five letters, four digits and one letter.")
+            .When(x => !string.IsNullOrEmpty(x.PanNumber));
     }
 }
 
-public class UpdateProfileRequestValidator : AbstractValidator<UpdateProfileRequest>
+public sealed class CreateProfileRequestValidator : ProfileValidator<CreateProfileRequest>
 {
-    public UpdateProfileRequestValidator()
-    {
-        RuleFor(x => x.FirstName)
-            .NotEmpty().WithMessage("First name is required.")
-            .MaximumLength(100).WithMessage("First name cannot exceed 100 characters.");
-
-        RuleFor(x => x.LastName)
-            .NotEmpty().WithMessage("Last name is required.")
-            .MaximumLength(100).WithMessage("Last name cannot exceed 100 characters.");
-
-        RuleFor(x => x.PhoneNumber)
-            .NotEmpty().WithMessage("Phone number is required.")
-            .MaximumLength(20).WithMessage("Phone number cannot exceed 20 characters.")
-            .Matches(@"^[\d\s\-\+\(\)]*$").WithMessage("Phone number contains invalid characters.");
-
-        RuleFor(x => x.DateOfBirth)
-            .NotNull().WithMessage("Date of birth is required.")
-            .LessThan(DateTime.Today).WithMessage("Date of birth must be in the past.")
-            .GreaterThan(DateTime.Today.AddYears(-120)).WithMessage("Date of birth is not valid.");
-
-        RuleFor(x => x.AddressLine1)
-            .NotEmpty().WithMessage("Address line 1 is required.")
-            .MaximumLength(200).WithMessage("Address line 1 cannot exceed 200 characters.");
-
-        RuleFor(x => x.AddressLine2)
-            .NotEmpty().WithMessage("Address line 2 is required.")
-            .MaximumLength(200).WithMessage("Address line 2 cannot exceed 200 characters.");
-
-        RuleFor(x => x.City)
-            .NotEmpty().WithMessage("City is required.")
-            .MaximumLength(100).WithMessage("City cannot exceed 100 characters.");
-
-        RuleFor(x => x.State)
-            .NotEmpty().WithMessage("State is required.")
-            .MaximumLength(100).WithMessage("State cannot exceed 100 characters.");
-
-        RuleFor(x => x.PostalCode)
-            .NotEmpty().WithMessage("Postal code is required.")
-            .MaximumLength(20).WithMessage("Postal code cannot exceed 20 characters.");
-
-        RuleFor(x => x.Country)
-            .NotEmpty().WithMessage("Country is required.")
-            .MaximumLength(100).WithMessage("Country cannot exceed 100 characters.");
-
-        RuleFor(x => x.EmploymentStatus)
-            .NotEmpty().WithMessage("Employment status is required.")
-            .MaximumLength(50).WithMessage("Employment status cannot exceed 50 characters.");
-
-        RuleFor(x => x.AnnualIncome)
-            .NotNull().WithMessage("Annual income is required.")
-            .GreaterThanOrEqualTo(0).WithMessage("Annual income cannot be negative.");
-    }
+    public CreateProfileRequestValidator() =>
+        RuleFor(x => x.AadhaarNumber).NotEmpty().WithMessage("Synthetic Aadhaar is required.");
 }
+
+public sealed class UpdateProfileRequestValidator : ProfileValidator<UpdateProfileRequest>;

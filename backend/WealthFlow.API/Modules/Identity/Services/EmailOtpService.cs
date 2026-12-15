@@ -21,7 +21,7 @@ public sealed class EmailOtpService(ApplicationDbContext database, IOptions<OtpO
             throw new VerificationUnavailableException("Email verification is temporarily unavailable.");
     }
 
-    public async Task<bool> IssueAsync(EmailOtp challenge, string address, CancellationToken cancellationToken)
+    public async Task<bool> IssueAsync(EmailOtp challenge, string address, CancellationToken cancellationToken, string binding = "")
     {
         EnsureConfigured();
         var now = clock.GetUtcNow().UtcDateTime;
@@ -38,7 +38,7 @@ public sealed class EmailOtpService(ApplicationDbContext database, IOptions<OtpO
         do
         {
             code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6", CultureInfo.InvariantCulture);
-            hash = Hash(challenge, code);
+            hash = Hash(challenge, code, binding);
         }
         while (hash == challenge.CodeHash);
 
@@ -64,7 +64,7 @@ public sealed class EmailOtpService(ApplicationDbContext database, IOptions<OtpO
     }
 
     // A valid code is committed by the caller in the same unit of work as the protected action.
-    public async Task ConsumeAsync(EmailOtp? challenge, string code, CancellationToken cancellationToken)
+    public async Task ConsumeAsync(EmailOtp? challenge, string code, CancellationToken cancellationToken, string binding = "")
     {
         EnsureConfigured();
         var now = clock.GetUtcNow().UtcDateTime;
@@ -80,7 +80,7 @@ public sealed class EmailOtpService(ApplicationDbContext database, IOptions<OtpO
         challenge.CodeAttempts++;
         challenge.Version = Guid.NewGuid();
         var expected = Convert.FromHexString(challenge.CodeHash);
-        var candidate = Convert.FromHexString(Hash(challenge, code));
+        var candidate = Convert.FromHexString(Hash(challenge, code, binding));
         if (!CryptographicOperations.FixedTimeEquals(expected, candidate))
         {
             await database.SaveChangesAsync(cancellationToken);
@@ -103,7 +103,7 @@ public sealed class EmailOtpService(ApplicationDbContext database, IOptions<OtpO
         challenge.Attempts = 0;
     }
 
-    private string Hash(EmailOtp challenge, string code) =>
+    private string Hash(EmailOtp challenge, string code, string binding) =>
         Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(options.Value.HashingSecret),
-            Encoding.UTF8.GetBytes($"wealthflow-otp-v1:{challenge.Id:N}:{challenge.UserId:N}:{challenge.ScopeId:N}:{code}")));
+            Encoding.UTF8.GetBytes($"wealthflow-otp-v1:{challenge.Id:N}:{challenge.UserId:N}:{challenge.ScopeId:N}:{code}{binding}")));
 }

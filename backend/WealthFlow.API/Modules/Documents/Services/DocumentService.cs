@@ -113,7 +113,7 @@ public class DocumentService : IDocumentService
             }
             catch (Exception cleanupError)
             {
-                _logger.LogWarning(cleanupError, "Check storage for document {DocumentId} after a failed upload.", documentId);
+                _logger.LogWarning("Upload cleanup failed for document {DocumentId} ({FailureType}).", documentId, cleanupError.GetType().Name);
             }
             throw;
         }
@@ -121,6 +121,33 @@ public class DocumentService : IDocumentService
         _logger.LogInformation("Document {DocumentId} uploaded for application {ApplicationId} by user {UserId}", documentId, application.Id, userId);
 
         return MapToDocumentDto(document);
+    }
+
+    public async Task DeleteDocumentAsync(Guid userId, Guid applicationId, Guid documentId, CancellationToken cancellationToken = default)
+    {
+        var document = await _dbContext.Documents.Include(d => d.Application)
+            .SingleOrDefaultAsync(d => d.Id == documentId && d.ApplicationId == applicationId &&
+                d.CustomerProfile.UserId == userId && d.CustomerProfileId == d.Application.CustomerProfileId, cancellationToken)
+            ?? throw new NotFoundException("Document not found.");
+
+        if (document.Application.Status != ApplicationStatus.Draft)
+            throw new ConflictException("Documents cannot be deleted after submission.");
+
+        // The draft's concurrency tokens protect this delete against simultaneous submission.
+        document.Application.UpdatedAt = DateTime.UtcNow;
+        _dbContext.Entry(document.Application).Property(a => a.UpdatedAt).IsModified = true;
+        _dbContext.Documents.Remove(document);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        // Only remove the file after the database commit, even if the customer disconnects.
+        try
+        {
+            await _fileStorage.DeleteAsync(document.StorageKey, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Draft cleanup failed for document {DocumentId} ({FailureType}).", documentId, ex.GetType().Name);
+        }
     }
 
     public async Task<PagedResult<DocumentDto>> GetDocumentsAsync(Guid userId, Guid applicationId, int pageNumber, int pageSize, CancellationToken cancellationToken = default)

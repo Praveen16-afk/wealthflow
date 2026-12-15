@@ -6,6 +6,8 @@ export interface ApplicationDto {
   id: string
   referenceNumber: string
   productId: string
+  productCode: string
+  productDetails: ProductDetails | null
   productName: string
   productCategory: string
   requestedAmount: number
@@ -37,19 +39,48 @@ export interface ApplicationListDto {
   createdAt: string
 }
 
-export interface CreateApplicationRequest {
-  productId: string
-  requestedAmount: number
-  purpose?: string
-  employmentStatus?: string
-  annualIncome?: number
+interface Nominee {
+  nomineeName?: string
+  nomineeRelationship?: string
+}
+
+export interface ProductDetails {
+  savingsAccount?: Nominee & {
+    accountType?: string
+    initialDeposit?: number
+    debitCardRequired?: boolean
+    chequeBookRequired?: boolean
+  }
+  personalLoan?: {
+    loanAmount?: number
+    loanPurpose?: string
+    tenureMonths?: number
+    existingMonthlyEMI?: number
+    employmentDurationMonths?: number
+    employerOrBusinessName?: string
+  }
+  creditCard?: {
+    cardType?: string
+    requestedCreditLimit?: number
+    existingCreditCard?: boolean
+    existingCreditLimit?: number
+    existingMonthlyEMI?: number
+  }
+  fixedDeposit?: Nominee & {
+    depositAmount?: number
+    tenureMonths?: number
+    interestPayoutFrequency?: string
+    maturityInstruction?: string
+  }
+  occupation?: string
 }
 
 export interface UpdateApplicationRequest {
-  requestedAmount: number
-  purpose?: string
-  employmentStatus?: string
-  annualIncome?: number
+  productDetails: ProductDetails
+}
+
+export interface CreateApplicationRequest extends UpdateApplicationRequest {
+  productId: string
 }
 
 export interface ReviewApplicationRequest {
@@ -108,6 +139,8 @@ export interface AdminApplicationDetailDto {
   customerPhoneNumber: string | null
   customerAddress: string | null
   productId: string
+  productCode: string
+  productDetails: ProductDetails | null
   productName: string
   productCategory: string
   requestedAmount: number

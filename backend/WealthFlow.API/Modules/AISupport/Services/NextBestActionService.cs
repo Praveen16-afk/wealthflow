@@ -56,7 +56,7 @@ internal static class NextBestActionService
         if (fraud)
             Add("SECURITY_REVIEW", "Refer suspected misuse to security", "Security",
                 SupportPolicy.For("Security"), TicketPriority.Critical);
-        var resolved = ticket.Status is TicketStatus.Resolved or TicketStatus.Closed || intent.Resolved ||
+        var resolved = ticket.Status == TicketStatus.Closed || intent.Resolved ||
             intent.Primary == "ResolvedIssue" && intent.Secondary == null;
         if (resolved && !fraud)
             Add("CONFIRM_RESOLUTION", "Confirm resolution with the customer", "GeneralSupport",

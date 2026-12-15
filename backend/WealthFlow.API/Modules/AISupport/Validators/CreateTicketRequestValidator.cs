@@ -1,6 +1,5 @@
 using FluentValidation;
 using WealthFlow.API.Modules.AISupport.DTOs;
-using WealthFlow.API.Modules.AISupport.Enums;
 
 namespace WealthFlow.API.Modules.AISupport.Validators;
 
@@ -25,9 +24,7 @@ public class UpdateTicketStatusRequestValidator : AbstractValidator<UpdateTicket
     public UpdateTicketStatusRequestValidator()
     {
         RuleFor(x => x.Status)
-            .IsInEnum().WithMessage("Invalid ticket status.")
-            .Must(s => s == TicketStatus.Open || s == TicketStatus.InProgress || s == TicketStatus.Resolved || s == TicketStatus.Closed)
-            .WithMessage("Invalid status transition.");
+            .IsInEnum().WithMessage("Invalid ticket status.");
     }
 }
 

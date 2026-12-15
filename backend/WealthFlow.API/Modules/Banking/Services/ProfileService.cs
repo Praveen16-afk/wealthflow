@@ -1,12 +1,14 @@
 using FluentValidation;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using WealthFlow.API.Common.Exceptions;
 using WealthFlow.API.Common.Models;
 using WealthFlow.API.Data;
 using WealthFlow.API.Data.Entities;
 using WealthFlow.API.Modules.Banking.DTOs;
-using WealthFlow.API.Modules.Banking.Services;
+using WealthFlow.API.Modules.Banking.Validators;
 using ValidationException = WealthFlow.API.Common.Exceptions.ValidationException;
 
 namespace WealthFlow.API.Modules.Banking.Services;
@@ -17,6 +19,7 @@ public class ProfileService : IProfileService
     private readonly ApplicationDbContext _dbContext;
     private readonly IValidator<CreateProfileRequest> _createValidator;
     private readonly IValidator<UpdateProfileRequest> _updateValidator;
+    private readonly IDataProtector _identity;
     private readonly ILogger<ProfileService> _logger;
 
     public ProfileService(
@@ -24,6 +27,7 @@ public class ProfileService : IProfileService
         ApplicationDbContext dbContext,
         IValidator<CreateProfileRequest> createValidator,
         IValidator<UpdateProfileRequest> updateValidator,
+        IDataProtectionProvider protection,
         ILogger<ProfileService> logger)
     {
         _userManager = userManager;
@@ -31,6 +35,7 @@ public class ProfileService : IProfileService
         _createValidator = createValidator;
         _updateValidator = updateValidator;
         _logger = logger;
+        _identity = protection.CreateProtector("WealthFlow.SyntheticProfile.v1");
     }
 
     public async Task<ProfileDto> CreateProfileAsync(Guid userId, CreateProfileRequest request, CancellationToken cancellationToken = default)
@@ -54,24 +59,8 @@ public class ProfileService : IProfileService
             throw new ConflictException("Profile already exists for this user.");
         }
 
-        var profile = new CustomerProfile
-        {
-            UserId = userId,
-            FirstName = request.FirstName,
-            LastName = request.LastName,
-            PhoneNumber = request.PhoneNumber,
-            DateOfBirth = NormalizeDateOfBirth(request.DateOfBirth),
-            AddressLine1 = request.AddressLine1,
-            AddressLine2 = request.AddressLine2,
-            City = request.City,
-            State = request.State,
-            PostalCode = request.PostalCode,
-            Country = request.Country ?? "India",
-            EmploymentStatus = request.EmploymentStatus,
-            AnnualIncome = request.AnnualIncome,
-            CreatedAt = DateTime.UtcNow
-        };
-
+        var profile = new CustomerProfile { UserId = userId };
+        ApplyProfile(profile, request);
         _dbContext.CustomerProfiles.Add(profile);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -116,18 +105,7 @@ public class ProfileService : IProfileService
             throw new NotFoundException("Profile not found. Please complete your profile first.");
         }
 
-        profile.FirstName = request.FirstName;
-        profile.LastName = request.LastName;
-        profile.PhoneNumber = request.PhoneNumber;
-        profile.DateOfBirth = NormalizeDateOfBirth(request.DateOfBirth);
-        profile.AddressLine1 = request.AddressLine1;
-        profile.AddressLine2 = request.AddressLine2;
-        profile.City = request.City;
-        profile.State = request.State;
-        profile.PostalCode = request.PostalCode;
-        profile.Country = request.Country ?? "India";
-        profile.EmploymentStatus = request.EmploymentStatus;
-        profile.AnnualIncome = request.AnnualIncome;
+        ApplyProfile(profile, request);
         profile.UpdatedAt = DateTime.UtcNow;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -191,14 +169,6 @@ public class ProfileService : IProfileService
         var documentCount = await _dbContext.Documents
             .CountAsync(d => d.CustomerProfileId == profile.Id, cancellationToken);
 
-        var addressParts = new List<string?>();
-        if (!string.IsNullOrWhiteSpace(profile.AddressLine1)) addressParts.Add(profile.AddressLine1);
-        if (!string.IsNullOrWhiteSpace(profile.AddressLine2)) addressParts.Add(profile.AddressLine2);
-        if (!string.IsNullOrWhiteSpace(profile.City)) addressParts.Add(profile.City);
-        if (!string.IsNullOrWhiteSpace(profile.State)) addressParts.Add(profile.State);
-        if (!string.IsNullOrWhiteSpace(profile.PostalCode)) addressParts.Add(profile.PostalCode);
-        if (!string.IsNullOrWhiteSpace(profile.Country)) addressParts.Add(profile.Country);
-
         return new AdminProfileDetailDto(
             profile.UserId,
             profile.User!.Email!,
@@ -217,11 +187,54 @@ public class ProfileService : IProfileService
             profile.CreatedAt,
             profile.UpdatedAt,
             applicationCount,
-            documentCount
+            documentCount,
+            profile.Occupation
         );
     }
 
-    private static ProfileDto MapToProfileDto(CustomerProfile profile, string email)
+    private void ApplyProfile(CustomerProfile profile, ProfileRequest request)
+    {
+        if (request.AadhaarNumber != null)
+            profile.AadhaarNumber = _identity.Protect(request.AadhaarNumber);
+        if (profile.AadhaarNumber == null)
+            throw new ValidationException("Synthetic Aadhaar is required.");
+
+        // Omitted identifiers stay unchanged. An explicit empty PAN removes it.
+        if (request.PanNumber != null)
+            profile.PANNumber = request.PanNumber.Length == 0 ? null : _identity.Protect(request.PanNumber.ToUpperInvariant());
+
+        profile.FirstName = request.FirstName.Trim();
+        profile.LastName = request.LastName.Trim();
+        profile.PhoneNumber = request.PhoneNumber;
+        profile.DateOfBirth = NormalizeDateOfBirth(request.DateOfBirth);
+        profile.AddressLine1 = request.AddressLine1;
+        profile.AddressLine2 = request.AddressLine2;
+        profile.City = request.City;
+        profile.State = request.State;
+        profile.PostalCode = request.PostalCode;
+        profile.Country = request.Country;
+        profile.EmploymentStatus = request.EmploymentStatus;
+        profile.Occupation = Employment.Working(request.EmploymentStatus) || request.EmploymentStatus == "Other"
+            ? request.Occupation?.Trim() : null;
+        profile.AnnualIncome = request.AnnualIncome;
+    }
+
+    private string? Mask(string? encrypted)
+    {
+        if (encrypted == null) return null;
+        try
+        {
+            var value = _identity.Unprotect(encrypted);
+            return new string('*', value.Length - 4) + value[^4..];
+        }
+        catch (CryptographicException)
+        {
+            _logger.LogWarning("A protected demo identifier could not be read. Check the data protection keys.");
+            return null;
+        }
+    }
+
+    private ProfileDto MapToProfileDto(CustomerProfile profile, string email)
     {
         return new ProfileDto(
             profile.UserId,
@@ -240,24 +253,27 @@ public class ProfileService : IProfileService
             profile.AnnualIncome,
             profile.CreatedAt,
             profile.UpdatedAt,
-            IsProfileComplete(profile)
+            IsProfileComplete(profile),
+            profile.Occupation,
+            Mask(profile.AadhaarNumber),
+            Mask(profile.PANNumber)
         );
     }
 
-    private static bool IsProfileComplete(CustomerProfile profile)
+    internal static bool IsProfileComplete(CustomerProfile profile)
     {
         return !string.IsNullOrWhiteSpace(profile.FirstName) &&
                !string.IsNullOrWhiteSpace(profile.LastName) &&
                !string.IsNullOrWhiteSpace(profile.PhoneNumber) &&
                profile.DateOfBirth.HasValue &&
                !string.IsNullOrWhiteSpace(profile.AddressLine1) &&
-               !string.IsNullOrWhiteSpace(profile.AddressLine2) &&
                !string.IsNullOrWhiteSpace(profile.City) &&
                !string.IsNullOrWhiteSpace(profile.State) &&
                !string.IsNullOrWhiteSpace(profile.PostalCode) &&
                !string.IsNullOrWhiteSpace(profile.Country) &&
-               !string.IsNullOrWhiteSpace(profile.EmploymentStatus) &&
-               profile.AnnualIncome.HasValue;
+               profile.AadhaarNumber != null && Employment.Valid(profile.EmploymentStatus) &&
+               (!Employment.Working(profile.EmploymentStatus) ||
+                (!string.IsNullOrWhiteSpace(profile.Occupation) && profile.AnnualIncome.HasValue));
     }
     private static DateTime? NormalizeDateOfBirth(DateTime? date) =>
         date.HasValue ? DateTime.SpecifyKind(date.Value.Date, DateTimeKind.Utc) : null;

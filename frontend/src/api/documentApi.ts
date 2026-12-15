@@ -54,6 +54,10 @@ export const documentApi = {
     return response.data
   },
 
+  deleteDocument: async (applicationId: string, documentId: string): Promise<void> => {
+    await axiosInstance.delete(`/applications/${applicationId}/documents/${documentId}`)
+  },
+
   getDocuments: async (
     applicationId: string,
     pageNumber = 1,

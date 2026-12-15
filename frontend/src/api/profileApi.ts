@@ -17,6 +17,9 @@ export interface ProfileDto {
   annualIncome: number | null
   createdAt: string
   updatedAt: string | null
+  occupation: string | null
+  maskedAadhaar: string | null
+  maskedPan: string | null
   isComplete: boolean
 }
 
@@ -33,22 +36,12 @@ export interface CreateProfileRequest {
   country?: string
   employmentStatus?: string
   annualIncome?: number
+  occupation?: string
+  aadhaarNumber?: string
+  panNumber?: string
 }
 
-export interface UpdateProfileRequest {
-  firstName: string
-  lastName: string
-  phoneNumber?: string
-  dateOfBirth?: string
-  addressLine1?: string
-  addressLine2?: string
-  city?: string
-  state?: string
-  postalCode?: string
-  country?: string
-  employmentStatus?: string
-  annualIncome?: number
-}
+export type UpdateProfileRequest = CreateProfileRequest
 
 export interface AdminProfileListItemDto {
   userId: string
@@ -79,6 +72,7 @@ export interface AdminProfileDetailDto {
   annualIncome: number | null
   createdAt: string
   updatedAt: string | null
+  occupation: string | null
   applicationCount: number
   documentCount: number
 }

@@ -46,7 +46,6 @@ export function StatusBadge({ status }: { status: string }) {
     Rejected: 'danger',
     Open: 'info',
     InProgress: 'warning',
-    Resolved: 'success',
     Closed: 'neutral',
     Pending: 'warning',
     Verified: 'success',

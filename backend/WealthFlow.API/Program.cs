@@ -8,6 +8,9 @@ using WealthFlow.API.Modules.AISupport.Services;
 using System.Text.Json.Serialization;
 using Scalar.AspNetCore;
 using Microsoft.EntityFrameworkCore;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -74,6 +77,10 @@ builder.Services.AddScoped<IAIService>(services => services.GetRequiredService<G
 builder.Services.AddControllers().AddJsonOptions(options =>
     options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
+builder.Logging.ClearProviders();
+builder.Services.AddSerilog(config => config.ReadFrom.Configuration(builder.Configuration)
+    .Enrich.With(new SafeLogProperties()));
+
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.ConfigureHttpJsonOptions(options =>
@@ -84,6 +91,24 @@ if (builder.Environment.IsDevelopment())
 var app = builder.Build();
 
 await SeedData.InitializeAsync(app.Services);
+
+app.UseSerilogRequestLogging(options =>
+{
+    static string Endpoint(HttpContext ctx) => (ctx.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText
+        is { } route ? "/" + route.TrimStart('/') : "[unmatched]";
+
+    options.MessageTemplate = "{RequestMethod} {RequestPath} {StatusCode} in {Elapsed:0.0} ms";
+    var properties = options.GetMessageTemplateProperties;
+    options.GetMessageTemplateProperties = (ctx, _, ms, status) => properties(ctx, Endpoint(ctx), ms, status);
+    options.GetLevel = (ctx, ms, error) =>
+    {
+        var status = ctx.Response.StatusCode;
+        if (error != null || status >= 500) return LogEventLevel.Error;
+        if (status >= 400 || ms >= 1000) return LogEventLevel.Warning;
+        var poll = HttpMethods.IsGet(ctx.Request.Method) && Endpoint(ctx) == "/api/notifications/unread-count";
+        return poll && status is >= 200 and < 300 ? LogEventLevel.Debug : LogEventLevel.Information;
+    };
+});
 
 // Global Exception Handling Middleware
 app.UseMiddleware<ExceptionHandlingMiddleware>();
@@ -137,3 +162,20 @@ app.MapGet("/health", async (ApplicationDbContext dbContext, CancellationToken c
 app.MapControllers();
 
 app.Run();
+
+// EF Core can embed SQL and raw exceptions in the message itself.
+file sealed class SafeLogProperties : ILogEventEnricher
+{
+    public void Enrich(LogEvent logEvent, ILogEventPropertyFactory factory)
+    {
+        if (logEvent.Level < LogEventLevel.Warning) return;
+        foreach (var name in new[] { "parameters", "commandText", "error", "newLine", "newline" })
+        {
+            if (!logEvent.Properties.ContainsKey(name)) continue;
+            var value = name is "newLine" or "newline" ? " " : "[redacted]";
+            logEvent.AddOrUpdateProperty(factory.CreateProperty(name, value));
+        }
+        if (logEvent.Exception is { } error)
+            logEvent.AddPropertyIfAbsent(factory.CreateProperty("ExceptionType", $" ({error.GetType().Name})"));
+    }
+}

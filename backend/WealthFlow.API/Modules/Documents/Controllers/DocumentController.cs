@@ -37,6 +37,17 @@ public class DocumentController : ControllerBase
         return StatusCode(StatusCodes.Status201Created, ApiResponse<DocumentDto>.SuccessResult(document, "Document uploaded successfully."));
     }
 
+    [HttpDelete("{documentId:guid}")]
+    [Authorize(Roles = "Customer")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteDocument(Guid applicationId, Guid documentId, CancellationToken cancellationToken)
+    {
+        await _documentService.DeleteDocumentAsync(GetUserId(), applicationId, documentId, cancellationToken);
+        return NoContent();
+    }
+
     [HttpGet]
     [ProducesResponseType(typeof(ApiResponse<PagedResult<DocumentDto>>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]

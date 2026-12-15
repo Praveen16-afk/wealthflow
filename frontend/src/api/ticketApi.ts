@@ -1,6 +1,7 @@
 import axiosInstance from './axiosInstance'
 
-export type TicketStatus = 'Open' | 'InProgress' | 'Resolved' | 'Closed'
+export const ticketStatuses = ['Open', 'InProgress', 'Closed'] as const
+export type TicketStatus = typeof ticketStatuses[number]
 export type TicketCategory = 'AccountIssues' | 'KYCIssues' | 'ApplicationIssues' | 'PaymentIssues' | 'InvestmentQueries' | 'GeneralSupport'
 export type TicketPriority = 'Low' | 'Medium' | 'High' | 'Critical'
 export type Sentiment = 'Unavailable' | 'Positive' | 'Neutral' | 'Negative' | 'Mixed' | 'Urgent'

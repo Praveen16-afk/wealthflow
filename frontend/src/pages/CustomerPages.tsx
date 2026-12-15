@@ -1,6 +1,7 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { Link } from 'react-router-dom'
+import { useAuth } from '../hooks/useAuth'
 import { profileApi } from '../api/profileApi'
 import { productApi } from '../api/productApi'
 import { useNotifications } from '../hooks/useNotifications'
@@ -41,37 +42,71 @@ export function Profile() {
   const state = usePageData(load)
   const action = useAction()
   const profile = state.data
+  const { user } = useAuth()
+  const statuses = ['Salaried', 'Self-employed', 'Student', 'Retired', 'Unemployed', 'Homemaker', 'Other']
+  const [selection, setSelection] = useState<string>()
+  const employment = selection ?? profile?.employmentStatus ?? ''
+  const working = employment === 'Salaried' || employment === 'Self-employed'
   const fields = [
     ['firstName', 'First name'], ['lastName', 'Last name'], ['phoneNumber', 'Phone'],
     ['dateOfBirth', 'Date of birth'], ['addressLine1', 'Address'], ['addressLine2', 'Address line 2'],
     ['city', 'City'], ['state', 'State'], ['postalCode', 'Postal code'], ['country', 'Country'],
-    ['employmentStatus', 'Employment status'], ['annualIncome', 'Annual income'],
   ] as const
 
   return <Page title="Customer profile">
     <Feedback {...state} error={action.error || state.error} message={action.message} />
-    <p className="page-note">All profile fields are required.</p>
-    {!state.loading && !state.error && <form className="panel form-grid" onSubmit={event => {
+    {profile && !profile.isComplete && <p>Complete the required fields before submitting an application.</p>}
+    {!state.loading && !state.error && <form className="panel form-grid" autoComplete="off" onSubmit={event => {
       event.preventDefault()
       const values = new FormData(event.currentTarget)
-      const firstName = String(values.get('firstName')).trim()
-      const lastName = String(values.get('lastName')).trim()
-      const details = Object.fromEntries(fields.slice(2).map(([name]) => {
-        const value = String(values.get(name) ?? '').trim()
-        return [name, value && name === 'annualIncome' ? Number(value) : value || undefined]
-      }))
+      const text = (name: string) => String(values.get(name) ?? '').trim()
       const save = profile ? profileApi.updateProfile : profileApi.createProfile
       void action.run(async () => {
-        await save({ ...details, firstName, lastName })
+        await save({
+          firstName: text('firstName'), lastName: text('lastName'), phoneNumber: text('phoneNumber'),
+          dateOfBirth: text('dateOfBirth'), addressLine1: text('addressLine1'), addressLine2: text('addressLine2') || undefined,
+          city: text('city'), state: text('state'), country: text('country'), postalCode: text('postalCode'),
+          employmentStatus: employment, occupation: text('occupation') || undefined,
+          annualIncome: text('annualIncome') ? Number(text('annualIncome')) : undefined,
+          aadhaarNumber: text('aadhaarNumber') || undefined,
+          panNumber: text('clearPan') ? '' : text('panNumber').toUpperCase() || undefined,
+        })
+        setSelection(undefined)
         state.reload()
       }, 'Profile saved.')
     }}>
-      {fields.map(([name, label]) => <label key={name}>{label}
-        <input name={name} required
-          type={name === 'dateOfBirth' ? 'date' : name === 'annualIncome' ? 'number' : 'text'}
-          min={name === 'annualIncome' ? 0 : undefined} step={name === 'annualIncome' ? '0.01' : undefined}
-          defaultValue={name === 'dateOfBirth' ? profile?.dateOfBirth?.slice(0, 10) : profile?.[name] ?? ''} />
-      </label>)}
+      <label>Registered email<input type="email" value={profile?.email ?? user?.email ?? ''} readOnly /></label>
+      <div className="form-grid sm:grid-cols-2">
+        {fields.map(([name, label]) => <label key={name}>{label}{name === 'addressLine2' && ' (optional)'}
+          <input name={name} required={name !== 'addressLine2'} readOnly={name === 'country'}
+            type={name === 'dateOfBirth' ? 'date' : name === 'phoneNumber' ? 'tel' : 'text'}
+            defaultValue={name === 'country' ? 'India' : name === 'dateOfBirth' ? profile?.dateOfBirth?.slice(0, 10) : profile?.[name] ?? ''} />
+        </label>)}
+      </div>
+      <h2>Employment</h2>
+      <div className="form-grid sm:grid-cols-2">
+        <label>Employment status<select name="employmentStatus" required value={statuses.includes(employment) ? employment : ''}
+          onChange={e => setSelection(e.target.value)}>
+          <option value="">Select…</option>
+          {statuses.map(status => <option key={status}>{status}</option>)}
+        </select></label>
+        {(working || employment === 'Other') && <label>Occupation{!working && ' (optional)'}
+          <input name="occupation" maxLength={100} required={working} defaultValue={profile?.occupation ?? ''} /></label>}
+        <label>Annual income (₹){!working && ' (optional)'}
+          <input name="annualIncome" type="number" min="0" step="0.01" required={working} defaultValue={profile?.annualIncome ?? ''} />
+        </label>
+      </div>
+      <h2>Identity Information</h2>
+      <div className="form-grid sm:grid-cols-2">
+        <label>Aadhaar (required){profile?.maskedAadhaar && ' · ' + profile.maskedAadhaar}
+          <input name="aadhaarNumber" inputMode="numeric" required={!profile?.maskedAadhaar}
+            pattern="[0-9]{12}" maxLength={12} placeholder={profile?.maskedAadhaar ? 'Replace saved number' : '12 digits'} />
+        </label>
+        <label>PAN (optional){profile?.maskedPan && ' · ' + profile.maskedPan}
+          <input name="panNumber" pattern="[a-zA-Z]{5}[0-9]{4}[a-zA-Z]" maxLength={10} className="uppercase" />
+        </label>
+      </div>
+      {profile?.maskedPan && <label>Remove saved PAN<select name="clearPan"><option value="">No</option><option value="yes">Yes</option></select></label>}
       <button disabled={action.busy}>Save profile</button>
     </form>}
   </Page>

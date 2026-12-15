@@ -30,10 +30,8 @@ public partial class TicketService
         ticket.Status = newStatus;
         ticket.UpdatedAt = DateTime.UtcNow;
 
-        if (newStatus == TicketStatus.Resolved || newStatus == TicketStatus.Closed)
-        {
-            ticket.ResolvedAt = DateTime.UtcNow;
-        }
+        if (newStatus == TicketStatus.Closed)
+            ticket.ResolvedAt = ticket.UpdatedAt;
 
         if (ticket.CreatedByUserId != userId)
         {
@@ -98,19 +96,10 @@ public partial class TicketService
 
     private static void ValidateTransition(TicketStatus fromStatus, TicketStatus toStatus)
     {
-        var isValid = (fromStatus, toStatus) switch
-        {
-            (TicketStatus.Open, TicketStatus.InProgress) => true,
-            (TicketStatus.Open, TicketStatus.Resolved) => true,
-            (TicketStatus.Open, TicketStatus.Closed) => true,
-            (TicketStatus.InProgress, TicketStatus.Resolved) => true,
-            (TicketStatus.InProgress, TicketStatus.Closed) => true,
-            (TicketStatus.InProgress, TicketStatus.Open) => true,
-            (TicketStatus.Resolved, TicketStatus.Closed) => true,
-            (TicketStatus.Resolved, TicketStatus.Open) => true,
-            (TicketStatus.Resolved, TicketStatus.InProgress) => true,
-            _ => false
-        };
+        var isValid = (fromStatus, toStatus) is
+            (TicketStatus.Open, TicketStatus.InProgress) or
+            (TicketStatus.Open, TicketStatus.Closed) or
+            (TicketStatus.InProgress, TicketStatus.Closed);
 
         if (!isValid)
         {

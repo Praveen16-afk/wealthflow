@@ -33,7 +33,7 @@ public class LocalFileStorageService : IFileStorageService
         using var fileStreamOutput = new FileStream(fullPath, FileMode.Create, FileAccess.Write, FileShare.None);
         await fileStream.CopyToAsync(fileStreamOutput, cancellationToken);
 
-        _logger.LogInformation("File uploaded to local storage: {StorageKey}", storageKey);
+        _logger.LogInformation("File uploaded to local storage.");
         return storageKey;
     }
 
@@ -46,7 +46,7 @@ public class LocalFileStorageService : IFileStorageService
             throw new FileNotFoundException($"File not found: {storageKey}");
         }
 
-        var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         return Task.FromResult<Stream>(stream);
     }
 
@@ -64,7 +64,7 @@ public class LocalFileStorageService : IFileStorageService
         if (File.Exists(fullPath))
         {
             File.Delete(fullPath);
-            _logger.LogInformation("File deleted from local storage: {StorageKey}", storageKey);
+            _logger.LogInformation("File deleted from local storage.");
         }
 
         return Task.CompletedTask;

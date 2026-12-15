@@ -6,7 +6,9 @@ using WealthFlow.API.Data;
 using WealthFlow.API.Data.Entities;
 using WealthFlow.API.Modules.Banking.DTOs;
 using WealthFlow.API.Modules.Banking.Enums;
+using WealthFlow.API.Modules.Banking.Validators;
 using WealthFlow.API.Modules.Identity.Services;
+using System.Text.Json;
 using ValidationException = WealthFlow.API.Common.Exceptions.ValidationException;
 
 namespace WealthFlow.API.Modules.Banking.Services;
@@ -58,17 +60,16 @@ public partial class ApplicationService : IApplicationService
             throw new NotFoundException("Product not found or is inactive.");
         }
 
-        ValidateAmount(product, request.RequestedAmount);
+        var details = ProductRules.Validate(product, request.ProductDetails, profile, submit: false);
 
         var application = new Application
         {
             CustomerProfileId = profile.Id,
             Product = product,
             ReferenceNumber = await GenerateReferenceNumberAsync(cancellationToken),
-            RequestedAmount = request.RequestedAmount,
-            Purpose = request.Purpose,
-            EmploymentStatus = request.EmploymentStatus,
-            AnnualIncome = request.AnnualIncome,
+            ProductDetails = details.Serialize(),
+            RequestedAmount = details.Amount ?? 0,
+            Purpose = details.PersonalLoan?.LoanPurpose,
             Status = ApplicationStatus.Draft,
             CreatedAt = DateTime.UtcNow
         };
@@ -91,7 +92,7 @@ public partial class ApplicationService : IApplicationService
             }
         }
 
-        _logger.LogInformation("Application {ReferenceNumber} created for customer {CustomerProfileId}", application.ReferenceNumber, profile.Id);
+        _logger.LogInformation("Application {ApplicationId} created for customer {CustomerProfileId}", application.Id, profile.Id);
         return await GetApplicationDtoAsync(application, cancellationToken);
     }
 
@@ -105,12 +106,12 @@ public partial class ApplicationService : IApplicationService
             throw new ValidationException("Only draft applications can be updated.");
         }
 
-        ValidateAmount(application.Product, request.RequestedAmount);
-
-        application.RequestedAmount = request.RequestedAmount;
-        application.Purpose = request.Purpose;
-        application.EmploymentStatus = request.EmploymentStatus;
-        application.AnnualIncome = request.AnnualIncome;
+        var details = ProductRules.Validate(application.Product, request.ProductDetails, application.CustomerProfile, submit: false);
+        application.ProductDetails = details.Serialize();
+        application.RequestedAmount = details.Amount ?? 0;
+        application.Purpose = details.PersonalLoan?.LoanPurpose;
+        application.EmploymentStatus = null;
+        application.AnnualIncome = null;
         application.UpdatedAt = DateTime.UtcNow;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -122,13 +123,8 @@ public partial class ApplicationService : IApplicationService
 
     public async Task<bool> RequestSubmissionOtpAsync(Guid userId, Guid applicationId, CancellationToken cancellationToken = default)
     {
-        var application = await _dbContext.Applications
-            .SingleOrDefaultAsync(item => item.Id == applicationId && item.CustomerProfile.UserId == userId, cancellationToken);
-        if (application is null)
-            throw new NotFoundException("Application not found.");
-        if (application.Status != ApplicationStatus.Draft)
-            throw new ValidationException("Only draft applications can receive a submission code.");
-
+        var application = await OwnedApplicationAsync(userId, applicationId, cancellationToken);
+        var (_, binding) = await ValidateSubmissionAsync(application, cancellationToken);
         var address = await _dbContext.Users.Where(user => user.Id == userId)
             .Select(user => user.Email).SingleAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(address))
@@ -142,32 +138,26 @@ public partial class ApplicationService : IApplicationService
             _dbContext.EmailOtps.Add(challenge);
         }
 
-        return await _otp.IssueAsync(challenge, address, cancellationToken);
+        return await _otp.IssueAsync(challenge, address, cancellationToken, binding);
     }
 
     public async Task<ApplicationDto> SubmitApplicationAsync(Guid userId, Guid applicationId, string code, CancellationToken cancellationToken = default)
     {
         var application = await OwnedApplicationAsync(userId, applicationId, cancellationToken);
 
-        if (application.Status != ApplicationStatus.Draft)
-        {
-            throw new ValidationException("Only draft applications can be submitted.");
-        }
-
-        // Validate required fields
-        if (application.RequestedAmount <= 0)
-        {
-            throw new ValidationException("Requested amount is required.");
-        }
-
-        if (!await _dbContext.Documents.AnyAsync(d => d.ApplicationId == applicationId &&
-            d.CustomerProfileId == application.CustomerProfileId, cancellationToken))
-            throw new ValidationException("Please upload the required documents before submitting your application.");
-
+        var (details, binding) = await ValidateSubmissionAsync(application, cancellationToken);
         var challenge = await _dbContext.EmailOtps.SingleOrDefaultAsync(
             item => item.UserId == userId && item.ScopeId == applicationId, cancellationToken);
-        await _otp.ConsumeAsync(challenge, code, cancellationToken);
+        await _otp.ConsumeAsync(challenge, code, cancellationToken, binding);
 
+        if (details.PersonalLoan != null || details.CreditCard != null)
+        {
+            application.EmploymentStatus = application.CustomerProfile.EmploymentStatus;
+            application.AnnualIncome = application.CustomerProfile.AnnualIncome;
+            details = details with { Occupation = application.CustomerProfile.Occupation };
+        }
+        application.ProductDetails = details.Serialize();
+        application.RequestedAmount = details.Amount!.Value;
         var previousStatus = application.Status;
         application.Status = ApplicationStatus.Submitted;
         application.SubmittedAt = DateTime.UtcNow;
@@ -286,12 +276,30 @@ public partial class ApplicationService : IApplicationService
             throw new ValidationException("Validation failed.", result.Errors.Select(e => e.ErrorMessage).ToList());
     }
 
-    private static void ValidateAmount(Product product, decimal amount)
+    private async Task<(ProductDetails Details, string Binding)> ValidateSubmissionAsync(Application app, CancellationToken token)
     {
-        if (amount < product.MinAmount)
-            throw new ValidationException($"Requested amount must be at least {product.MinAmount.Value:N2}.");
-        if (amount > product.MaxAmount)
-            throw new ValidationException($"Requested amount cannot exceed {product.MaxAmount.Value:N2}.");
+        if (app.Status != ApplicationStatus.Draft)
+            throw new ValidationException("Only draft applications can be submitted.");
+        if (!app.Product.IsActive)
+            throw new ValidationException("This product is no longer available.");
+        if (!ProfileService.IsProfileComplete(app.CustomerProfile))
+            throw new ValidationException("Complete your profile, including synthetic Aadhaar, before submitting.");
+
+        var details = ProductRules.Validate(app.Product, ProductDetails.Read(app.ProductDetails), app.CustomerProfile, submit: true);
+        var files = await _dbContext.Documents
+            .Where(d => d.ApplicationId == app.Id && d.CustomerProfileId == app.CustomerProfileId)
+            .OrderBy(d => d.Id).Select(d => d.Id).ToListAsync(token);
+        if (files.Count == 0)
+            throw new ValidationException("Please upload the required documents before submitting your application.");
+
+        // Recompute the same OTP input from persisted data on both send and verification.
+        var profile = app.CustomerProfile;
+        var binding = JsonSerializer.Serialize(new
+        {
+            app.ProductId, app.Product.Code, app.UpdatedAt, details, files,
+            ProfileUpdated = profile.UpdatedAt, profile.EmploymentStatus, profile.Occupation, profile.AnnualIncome
+        });
+        return (details, binding);
     }
 
     private static void AddHistory(ApplicationDbContext db, Guid applicationId, ApplicationStatus fromStatus, ApplicationStatus toStatus, Guid changedByUserId, string remarks)

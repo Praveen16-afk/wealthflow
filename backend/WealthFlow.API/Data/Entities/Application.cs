@@ -14,6 +14,9 @@ public class Application
     public Guid ProductId { get; set; }
     public Product Product { get; set; } = null!;
 
+    [Column(TypeName = "jsonb")]
+    public string? ProductDetails { get; set; }
+
     [Required]
     [MaxLength(30)]
     public string ReferenceNumber { get; set; } = string.Empty;

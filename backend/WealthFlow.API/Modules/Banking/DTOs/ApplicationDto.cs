@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using WealthFlow.API.Modules.Banking.Enums;
 using WealthFlow.API.Modules.Documents.Enums;
 
@@ -7,6 +8,8 @@ public record ApplicationDto(
     Guid Id,
     string ReferenceNumber,
     Guid ProductId,
+    string ProductCode,
+    ProductDetails? ProductDetails,
     string ProductName,
     string ProductCategory,
     decimal RequestedAmount,
@@ -38,20 +41,11 @@ public record ApplicationListDto(
     DateTime CreatedAt
 );
 
-public record CreateApplicationRequest(
-    Guid ProductId,
-    decimal RequestedAmount,
-    string? Purpose,
-    string? EmploymentStatus,
-    decimal? AnnualIncome
-);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public record CreateApplicationRequest(Guid ProductId, ProductDetails? ProductDetails);
 
-public record UpdateApplicationRequest(
-    decimal RequestedAmount,
-    string? Purpose,
-    string? EmploymentStatus,
-    decimal? AnnualIncome
-);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public record UpdateApplicationRequest(ProductDetails? ProductDetails);
 
 public record ReviewApplicationRequest(
     string Action, // "UnderReview", "Approved", "Rejected"
@@ -109,6 +103,8 @@ public record AdminApplicationDetailDto(
     string? CustomerPhoneNumber,
     string? CustomerAddress,
     Guid ProductId,
+    string ProductCode,
+    ProductDetails? ProductDetails,
     string ProductName,
     string ProductCategory,
     decimal RequestedAmount,

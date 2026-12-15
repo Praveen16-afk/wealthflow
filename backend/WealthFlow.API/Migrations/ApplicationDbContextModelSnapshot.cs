@@ -213,6 +213,9 @@ namespace WealthFlow.API.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<string>("ProductDetails")
+                        .HasColumnType("jsonb");
+
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid");
 
@@ -244,6 +247,7 @@ namespace WealthFlow.API.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("UpdatedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
@@ -405,6 +409,9 @@ namespace WealthFlow.API.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AadhaarNumber")
+                        .HasColumnType("text");
+
                     b.Property<string>("AddressLine1")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -443,6 +450,13 @@ namespace WealthFlow.API.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Occupation")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("PANNumber")
+                        .HasColumnType("text");
 
                     b.Property<string>("PhoneNumber")
                         .HasMaxLength(20)
@@ -513,6 +527,7 @@ namespace WealthFlow.API.Migrations
                         .HasColumnType("character varying(1000)");
 
                     b.Property<string>("VerificationStatus")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
@@ -808,6 +823,7 @@ namespace WealthFlow.API.Migrations
                         .HasColumnType("character varying(20)");
 
                     b.Property<string>("Status")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");

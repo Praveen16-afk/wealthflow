@@ -43,7 +43,7 @@ public static class SeedData
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Database migration or initialization failed.");
+            logger.LogError("Database migration or initialization failed ({FailureType}).", ex.GetType().Name);
             throw;
         }
     }

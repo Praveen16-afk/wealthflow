@@ -9,8 +9,8 @@ namespace WealthFlow.API.Data;
 
 public static class SeedData
 {
-    internal const string AdminEmail = "admin@wealthflow.local";
-    internal const string SupportEmail = "support@wealthflow.local";
+    internal const string AdminEmail = "admin@wealthflow.example";
+    internal const string SupportEmail = "supportagent@wealthflow.example";
 
     public static async Task InitializeAsync(IServiceProvider serviceProvider)
     {

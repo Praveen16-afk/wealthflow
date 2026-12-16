@@ -7,12 +7,34 @@ using WealthFlow.API.Modules.Documents.Configuration;
 using WealthFlow.API.Modules.AISupport.Services;
 using System.Text.Json.Serialization;
 using Scalar.AspNetCore;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var proxy = builder.Configuration["ReverseProxy:KnownProxy"];
+if (proxy is not null)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.ForwardLimit = 1;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        options.KnownProxies.Add(System.Net.IPAddress.Parse(proxy));
+    });
+}
+
+if (builder.Configuration["DataProtection:KeysPath"] is { } keysPath)
+{
+    builder.Services.AddDataProtection()
+        .SetApplicationName("WealthFlow")
+        .PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+}
 
 // Register modular configuration extensions
 // builder.Services.AddDatabaseConfiguration(builder.Configuration);
@@ -92,6 +114,9 @@ var app = builder.Build();
 
 await SeedData.InitializeAsync(app.Services);
 
+if (proxy is not null)
+    app.UseForwardedHeaders();
+
 app.UseSerilogRequestLogging(options =>
 {
     static string Endpoint(HttpContext ctx) => (ctx.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText
@@ -124,8 +149,9 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 
-// CORS
-app.UseCors("WealthFlowCorsPolicy");
+// Caddy serves the frontend and API from the same origin.
+if (proxy is null)
+    app.UseCors("WealthFlowCorsPolicy");
 
 // Authentication & Authorization pipeline
 app.UseAuthentication();

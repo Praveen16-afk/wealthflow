@@ -45,6 +45,14 @@ packages/
 .env
 .env.local
 .env.*.local
+.env.aws*
+!.env.aws.example
+*.pem
+*.pfx
+*.key
+*.dump
+*.tar.gz
+/backups/
 appsettings.Development.json
 appsettings.*.Development.json
 

@@ -1,142 +1,239 @@
-# WealthFlow
+<p align="center">
+  <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=for-the-badge&logo=dotnet&logoColor=white">
+  <img alt="React 19" src="https://img.shields.io/badge/React-19-087EA4?style=for-the-badge&logo=react&logoColor=white">
+  <img alt="TypeScript 7" src="https://img.shields.io/badge/TypeScript-7-3178C6?style=for-the-badge&logo=typescript&logoColor=white">
+  <img alt="PostgreSQL 18" src="https://img.shields.io/badge/PostgreSQL-18-336791?style=for-the-badge&logo=postgresql&logoColor=white">
+  <br>
+  <img alt="Google Gemini" src="https://img.shields.io/badge/Google-Gemini-5263CE?style=for-the-badge&logo=googlegemini&logoColor=white">
+  <img alt="Docker Compose" src="https://img.shields.io/badge/Docker-Compose-126BC5?style=for-the-badge&logo=docker&logoColor=white">
+  <img alt="AWS EC2" src="https://img.shields.io/badge/AWS-EC2-AC5400?style=for-the-badge">
+  <img alt="GitHub Actions" src="https://img.shields.io/badge/GitHub-Actions-1F5B97?style=for-the-badge&logo=githubactions&logoColor=white">
+</p>
 
-WealthFlow is a demonstration banking portal. Use synthetic customer profiles, tickets, and KYC files.
+# 🏦 WealthFlow — Secure Banking Onboarding & AI-Powered Support Platform
 
-See the [project guide](PROJECT_GUIDE.md) for the architecture, configuration, debugging and isolated integration test instructions.
+Follow a banking application from email verification to a review decision, then explore how a support agent investigates a customer question.
 
-## Run the reviewer demo
+**[Live Demo](https://wealthflow-banking.duckdns.org)** · **Demo Video** (link pending) · **AWS Deployment Guide** (coming soon)
 
-Install Docker with Compose, the .NET 10 SDK, and Node.js 22.12 or newer. Docker supplies PostgreSQL 18. The API and frontend run on the host.
+> [!IMPORTANT]
+> Use a test inbox, fictitious profile details and sample documents. Keep real identity numbers, account information and credentials out of tickets.
 
-Configure [email, Turnstile and OTP verification](PROJECT_GUIDE.md#configuration-and-secrets) before starting the API. From the repository root in PowerShell, start the existing local demonstration database. Compose publishes PostgreSQL on loopback. Its bundled credentials are for synthetic local testing only. Keep existing volumes intact. If an initialized volume uses different credentials, use those original credentials for the API.
+## 🧠 Project Overview
+
+A customer who has submitted identity documents wants to know what happens next. The reviewer needs to see which documents are still pending, and a support agent needs enough context to explain the delay. WealthFlow connects those workflows through a shared application history, document review records and support conversations.
+
+## ✨ Features
+
+| Portal | What you can do |
+|---|---|
+| **Customer** | Register, verify an email address, sign in and complete a profile. Browse products, save a draft, upload or remove KYC files and confirm submission with an email code. Track decisions, read notifications and open support tickets. |
+| **Admin** | Browse customer profiles, start an application review, inspect individual documents and record a decision. Approval requires at least one upload and verification of every document. Rejecting a document also rejects the application and requires a reason. |
+| **Support agent** | Filter the queue, read the conversation, reply and use the support assistant. Close an open ticket directly or move it through **In Progress** first. Admins can also access the queue. |
+
+**Products** · Savings Account · Personal Loan · Credit Card · Fixed Deposit
+
+Each product has its own application fields and validation rules. After submission, customers can review the application and its timeline. The API prevents changes to the submitted details and files.
+
+## 🤖 AI-Powered Customer Support
+
+When staff select **Generate ticket analysis**, the API prepares the subject, description, status, category and up to 20 recent messages. It labels each speaker, includes the latest customer message separately and filters sensitive text before calling Gemini.
+
+| Output | How it works |
+|---|---|
+| **Summary** | Gemini identifies the original issue, previous replies and the outstanding request. |
+| **Suggested response** | Gemini drafts a reply using the conversation and available application facts. The agent decides what to send. |
+| **Sentiment** | Gemini assesses customer language, gives the latest message extra weight and returns a label with supporting evidence. |
+| **Next-best actions** | C# combines inferred intent, available customer records and [demo policies](backend/WealthFlow.API/Modules/AISupport/Policies/synthetic-support-policies.json) to rank up to three actions. |
+
+If a customer demands a fix for a delayed transfer within 24 hours, the [action rules](backend/WealthFlow.API/Modules/AISupport/Services/NextBestActionService.cs) can prioritize a payment investigation. The customer's deadline creates no service guarantee. Staff review the draft and carry out any actions themselves.
+
+The [configured defaults](backend/WealthFlow.API/appsettings.json) are `gemini-3.1-flash-lite` and backup `gemini-3.5-flash-lite`. If generation is unavailable, staff see labeled rule-based guidance and can retry. Successful analyses are saved. New messages mark prior analysis as outdated. Closed tickets preserve the conversation and any saved analysis in read-only form.
+
+## 🏗️ System Architecture
+
+```mermaid
+flowchart TB
+    browser["Customer, admin<br/>or support agent"]
+    subgraph ec2["AWS EC2 · Compose"]
+        web["Caddy reverse proxy<br/>React frontend"]
+        api["ASP.NET Core 10<br/>Web API"]
+        db[("PostgreSQL 18")]
+        files[("KYC documents<br/>and key ring")]
+        web -->|Web network| api
+        api -->|Private network| db
+        api -->|Volumes| files
+    end
+    subgraph providers["External services"]
+        turnstile["Cloudflare<br/>Turnstile"]
+        mail["Brevo SMTP"]
+        gemini["Gemini API"]
+    end
+    browser -->|DuckDNS · HTTPS| web
+    browser -.->|Widget| turnstile
+    api -->|Verify| turnstile
+    api -->|Email| mail
+    api -->|Analysis| gemini
+```
+
+DuckDNS resolves the demo hostname to EC2. [Caddy](frontend/Caddyfile) serves React routes and forwards `/api`, `/api/*` and `/health` to the API. Only Caddy publishes host ports. The API connects to both Docker networks, while PostgreSQL stays on the internal network.
+
+## 🛠️ Tech Stack
+
+| Layer | Technology | Purpose |
+|---|---|---|
+| Frontend | React 19.3, TypeScript 7.0, Vite 8.4, Tailwind CSS 4.3 | Role-specific pages, forms and production assets |
+| Browser networking | React Router 7, Axios | Navigation, API requests and token refresh |
+| Backend | ASP.NET Core 10, FluentValidation, Serilog | Controllers, input validation and structured logging |
+| Persistence | PostgreSQL 18, Entity Framework Core 10, Npgsql | Relational data, migrations and queries |
+| Authentication | ASP.NET Core Identity, JWT bearer authentication | Password hashing, roles and session management |
+| API documentation | ASP.NET Core OpenAPI, Scalar | Interactive API exploration in Development |
+| Support | Gemini REST API, C# rules | Conversation analysis and prioritized guidance |
+| Email and CAPTCHA | MailKit, Brevo SMTP, Cloudflare Turnstile | Verification codes, status updates and challenge validation |
+| Hosting | Docker Compose, Caddy 2, Ubuntu on AWS EC2, DuckDNS | Containers, HTTPS, routing and hostname |
+| CI | GitHub Actions, Oxlint | Linting and build validation |
+
+## 🔐 Security and Authentication
+
+- **Sign-in** uses Turnstile for registration and login, Identity password hashing and role checks. The API validates signed JWTs, stores refresh-token hashes and rotates refresh tokens on use.
+- **Email verification** uses expiring, hashed one-time codes with attempt and resend limits. Submission codes are bound to the draft, profile and uploaded document IDs.
+- **KYC access** requires application ownership or admin access for downloads. The upload validator checks size and file signatures for PDF, JPEG and PNG files up to 10 MiB each.
+- **Data protection** protects stored Aadhaar and PAN values and returns masked identifiers. The deployment persists the key ring separately from the database.
+- **Network access** uses HTTPS at Caddy. The API trusts forwarded client and scheme headers from the configured proxy for one hop. Credentials come from local secrets or runtime settings.
+
+## 📁 Project Structure
+
+```text
+wealthflow/
+├── backend/WealthFlow.API/
+│   ├── Common/                  Shared exceptions and response types
+│   ├── Configuration/           Authentication, verification and OpenAPI
+│   ├── Data/                    EF Core context, entities and seed data
+│   ├── Migrations/              Database schema and data changes
+│   ├── Modules/                 Identity, Banking, Documents and AISupport
+│   ├── Program.cs               Service registration and HTTP pipeline
+│   └── Dockerfile               Multi-stage API build
+├── frontend/
+│   ├── src/                     Pages, components, contexts and API clients
+│   ├── Caddyfile                HTTPS, SPA routing and reverse proxy
+│   └── Dockerfile               Vite build and Caddy runtime
+├── deploy/init-demo.sql         Creates the application database role
+├── compose.yaml                 Local PostgreSQL
+├── compose.aws.yaml             Three-container deployment
+└── .github/workflows/ci.yml     Frontend and backend checks
+```
+
+## ⚙️ Local Development Setup
+
+Use Git, the .NET 10 SDK, Node.js 22.12+ with npm, and Docker with Compose v2 or newer. The commands below use PowerShell 7.2+. Docker runs PostgreSQL, while the API and Vite run on the host.
+
+### 1. Clone and start PostgreSQL
 
 ```powershell
+git clone https://github.com/Praveen16-afk/wealthflow.git
+cd wealthflow
 docker compose up -d --wait postgres
+```
+
+### 2. Configure the API once
+
+Run this from the repository root on a fresh checkout. It reads the local Compose database settings and saves them with newly generated signing and OTP secrets in .NET User Secrets. Reuse existing keys on subsequent starts.
+
+```powershell
+$api = 'backend/WealthFlow.API'
 $dbUser = docker compose exec -T postgres printenv POSTGRES_USER
 $dbPassword = docker compose exec -T postgres printenv POSTGRES_PASSWORD
 $dbPort = (docker compose port postgres 5432).Split(':')[-1]
-$env:ConnectionStrings__DefaultConnection = "Host=127.0.0.1;Port=$dbPort;Database=wealthflow;Username=$dbUser;Password=$dbPassword"
-$env:JWT_SECRET = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
-$env:ADMIN_PASSWORD = Read-Host 'Choose or re-enter a demo admin password' -MaskInput
-$env:SUPPORT_AGENT_PASSWORD = Read-Host 'Choose or re-enter a demo support password' -MaskInput
+@{
+  'ConnectionStrings:DefaultConnection' = "Host=localhost;Port=$dbPort;Database=wealthflow;Username=$dbUser;Password=$dbPassword"
+  'Jwt:Key' = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+  'Otp:HashingSecret' = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+  'Turnstile:SecretKey' = Read-Host 'Development widget secret' -MaskInput
+  'Email:Username' = Read-Host 'SMTP username'
+  'Email:Password' = Read-Host 'SMTP password' -MaskInput
+  'Email:SenderEmail' = Read-Host 'Verified sender address'
+  'Gemini:ApiKey' = Read-Host 'Gemini key or Enter for local guidance' -MaskInput
+} | ConvertTo-Json -Compress | dotnet user-secrets set --project $api
+```
+
+Use a Turnstile widget configured for local development and a test inbox for email codes. If you already have a PostgreSQL volume, use the credentials it was initialized with.
+
+### 3. Start the backend
+
+For a fresh database, choose distinct staff passwords with at least eight characters, including uppercase, lowercase, a digit and a symbol.
+
+```powershell
+$env:ADMIN_PASSWORD = Read-Host 'Initial admin password' -MaskInput
+$env:SUPPORT_AGENT_PASSWORD = Read-Host 'Initial support password' -MaskInput
 dotnet run --project backend/WealthFlow.API --launch-profile http
 ```
 
-The staff passwords need at least eight characters, with uppercase and lowercase letters, a digit, and a symbol. The API applies the EF migrations and seeds the four demo products at startup. Check [API health](http://localhost:5250/health).
+The API applies migrations and seeds roles and products at startup. The two environment variables create missing staff accounts using the addresses in [SeedData.cs](backend/WealthFlow.API/Data/SeedData.cs). Changing these variables later does not reset existing passwords.
 
-In a second terminal from the repository root, run:
+[API health](http://localhost:5250/health) · [Scalar](http://localhost:5250/scalar/v1) · [OpenAPI JSON](http://localhost:5250/openapi/v1.json)
+
+### 4. Start the frontend
+
+Open a second terminal at the repository root and prepare the local environment file.
 
 ```powershell
 cd frontend
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Set `VITE_TURNSTILE_SITE_KEY` in `frontend/.env` to the public key for the same Turnstile widget. Then run these commands from `frontend/`.
+
+```powershell
 npm ci
 npm run dev
 ```
 
-Open [WealthFlow](http://localhost:5173). Vite forwards browser requests under `/api` to the API at port 5250. Run `npm run build` and `npm run preview` to exercise the production frontend bundle locally.
+Open [localhost:5173](http://localhost:5173). Vite proxies `/api` to the local backend. To try the full workflow, submit a draft as a customer, review its KYC files as an admin, then open a ticket and inspect it as a support agent.
 
-## Review the assessment workflows
+## 🔑 Environment Configuration
 
-### Scalar and Postman
+Keep private values out of source control. Only public browser settings belong in [frontend/.env.example](frontend/.env.example) and its local copy. Use [the AWS template](.env.aws.example) to prepare a private `.env.aws` on the server.
 
-With the API running in Development, open [Scalar](http://localhost:5250/scalar/v1) for interactive requests or use the [OpenAPI document](http://localhost:5250/openapi/v1.json) for tooling. Sign in through `/api/auth/login` with the intended role and use the returned access token for protected operations.
+| Setting | Local development | AWS Compose |
+|---|---|---|
+| Database | `ConnectionStrings:DefaultConnection` | `POSTGRES_PASSWORD` and `APP_DB_PASSWORD` for separate roles |
+| Signing and OTP | `Jwt:Key`, `Otp:HashingSecret` | `JWT_SECRET`, `OTP_HASHING_SECRET` |
+| Initial staff access | Process environment variables | `ADMIN_PASSWORD`, `SUPPORT_AGENT_PASSWORD` |
+| Turnstile | `VITE_TURNSTILE_SITE_KEY`, `Turnstile:SecretKey` | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` |
+| Email | `Email:Host`, `Email:Port`, `Email:Username`, `Email:Password`, `Email:SenderEmail` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SENDER_EMAIL` |
+| AI assistance | `Gemini:ApiKey` | `GEMINI_API_KEY` (optional) |
+| Public address | Vite proxy and optional HTTPS `Email:SignInUrl` for welcome mail | `SITE_HOST` for HTTPS, Turnstile and the sign-in link. `BIND_IP` controls host exposure. |
 
-Import the OpenAPI URL into Postman to generate requests. The previous JSON address still works in Development. Scalar is the only documentation UI. For registration and login, supply a fresh Turnstile token. Enter OTPs from your test inbox. For automated checks, use the [integration test instructions](PROJECT_GUIDE.md#verification).
+The default relay is Brevo on port 587. Use independent random secrets of at least 32 bytes for JWT signing and OTP hashing. Rebuild the frontend when its public site key changes.
 
-### Manual browser review
+## 🔄 Continuous Integration
 
-1. Register a customer account, confirm the email code, sign in with Turnstile, and save a synthetic profile.
-2. Open **Products**, create an application, upload a synthetic PDF, and use the email code to submit the application. After submission, customers can view the status and history.
-3. Select **Admin** at sign-in and use `admin@wealthflow.example` with the chosen admin password. Open the application, start review, verify the document, and approve or reject the application.
-4. Sign back in as the customer and check the application history and dashboard notifications.
-5. Open a support ticket. Select **Support agent** at sign-in and use `supportagent@wealthflow.example` to open the ticket in the queue. **Generate ticket analysis** produces all four suggestions together. Successful Gemini analyses are saved to the ticket. Without a key, the assistant shows labeled local guidance. Use the ticket thread to send replies.
+[![WealthFlow CI on development](https://img.shields.io/github/actions/workflow/status/Praveen16-afk/wealthflow/ci.yml?branch=development&style=for-the-badge&logo=githubactions&logoColor=white&label=Development%20CI)](https://github.com/Praveen16-afk/wealthflow/actions/workflows/ci.yml)
 
-Run `docker compose down` to stop PostgreSQL while retaining the database volume.
+[GitHub Actions](.github/workflows/ci.yml) runs two independent jobs on pushes and pull requests targeting `development` or `main`.
 
-## AI and cloud scope
+- **Frontend CI** installs locked dependencies with `npm ci`, runs Oxlint, then runs `tsc` and the Vite production build.
+- **Backend CI** restores NuGet dependencies and builds the API project in Release mode.
 
-Set the Gemini key for the API through .NET user secrets in development:
+The workflow checks builds and linting. It has no automated test or deployment steps.
 
-```powershell
-@{ 'Gemini:ApiKey' = (Read-Host 'Google AI Studio API key' -MaskInput) } |
-    ConvertTo-Json -Compress | dotnet user-secrets set --project backend/WealthFlow.API
-```
+## ☁️ AWS Deployment
 
-Restart the API after configuring the key. A deployment can inject `GEMINI_API_KEY` directly into the API process. Docker Compose's `.env` does not configure a separately launched API. The API tries `gemini-3.1-flash-lite` first and `gemini-3.5-flash-lite` once if the first model times out, is unavailable, or returns incomplete analysis. Override these with `GEMINI_MODEL` and `GEMINI_BACKUP_MODEL` or `Gemini:Model` and `Gemini:BackupModel`. Set `Gemini:BackupModel` to an empty string to disable the second attempt. Each model has a 20-second timeout. Authentication and quota errors go directly to local guidance.
+The [live application](https://wealthflow-banking.duckdns.org) runs on one Ubuntu EC2 instance. Deployment is manual using [compose.aws.yaml](compose.aws.yaml). Caddy manages HTTPS for the DuckDNS hostname on ports 80 and 443. The backend runs as a non-root user.
 
-Open a ticket as support staff to see up to three actions. **Generate ticket analysis** asks Gemini for a summary, sentiment, a draft reply and the customer's intent in one request. C# selects actions using the ticket owner's banking records and synthetic policies. A provider failure leaves local guidance available. The agent reviews each recommendation. See the [rules and reviewer walkthrough](docs/architecture.md#rule-based-ticket-advice).
+Named volumes persist PostgreSQL 18 data, KYC files, the Data Protection key ring, and Caddy state. Back up the database, documents and key ring together. Restoring the database alone can leave protected profile fields unreadable. Check [service health](https://wealthflow-banking.duckdns.org/health) after a deployment.
 
-## Single-host HTTPS demo
+## 💡 Key Engineering Decisions
 
-`compose.aws.yaml` is independent of the development stack. It runs Caddy with the React bundle, the .NET API and PostgreSQL 18. Only Caddy publishes ports. Use synthetic data and a separate test inbox. Never point this stack at development volumes. Run all commands from the repository root.
+- **One API with four modules** keeps account, banking, document and support logic separate while allowing related operations to share an EF Core transaction.
+- **Server-side workflow checks** keep submitted documents and closed conversations read-only even when a client calls the API directly.
+- **Separate interpretation from action selection** lets staff inspect why a step was recommended and keeps local guidance available during provider failures.
 
-### Private settings
+## 👨‍💻 Author
 
-Copy `.env.aws.example` to a private file. Fill it locally on each host. Keep secrets out of Git, images, build arguments and terminal output. Use a clean shell because existing environment variables override the file. Use single quotes around values containing dollar signs or spaces. Use `config --quiet` since plain `config` reveals credentials.
+**Praveen Kumar R M**
 
-- Generate four independent random 32-byte values encoded as hex for the two database passwords, JWT signing and OTP hashing. Set two distinct strong staff passwords. Database credentials and staff passwords initialize fresh storage only. Changing the file alone will not rotate them.
-- Use the same staff login addresses as in the local walkthrough. Their initial passwords come from `ADMIN_PASSWORD` and `SUPPORT_AGENT_PASSWORD`. The `.example` addresses are demo login identifiers.
-- Set the SMTP host, port (587 STARTTLS or 465 TLS), account credentials and a verified sender. The welcome link uses the HTTPS hostname. Use a separate Turnstile widget for local testing. Production rejects dummy secrets and checks the hostname and actions (`register` and `login`). Only the public site key is compiled into React. Rebuild after changing it.
-- Leave `GEMINI_API_KEY` empty for local guidance without provider calls. For an offline smoke check, use a nonworking public widget placeholder, random private values, `smtp.invalid` and addresses under `example.invalid`. Skip registration, login and external integrations until you configure genuine demo credentials.
-- Check the host routes and Docker networks for conflicts with `172.30.245.0/28` and `172.30.245.16/28`. If necessary change both subnet definitions, the web allocation range and both copies of Caddy's private IP together. Use one copy of this topology per host at a time.
+[![GitHub profile](https://img.shields.io/badge/GitHub-Praveen16--afk-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Praveen16-afk)
+![LinkedIn link pending](https://img.shields.io/badge/LinkedIn-Link%20pending-0A66C2?style=for-the-badge)
+![Portfolio link pending](https://img.shields.io/badge/Portfolio-Link%20pending-0F766E?style=for-the-badge)
 
-### Local verification (PowerShell)
-
-Use `.env.aws.local` with `SITE_HOST=localhost` and `BIND_IP=127.0.0.1`. Keep ports 80 and 443 free. Caddy issues a local certificate. The following check trusts its public CA only for this request.
-
-```powershell
-$demo = @('compose', '-p', 'wealthflow-verify', '--env-file', '.env.aws.local', '-f', 'compose.aws.yaml')
-docker @demo config --quiet
-docker @demo up -d --build --wait
-docker @demo ps
-$ca = Join-Path $env:TEMP 'wealthflow-demo-ca.crt'
-docker @demo cp frontend:/data/caddy/pki/authorities/local/root.crt $ca
-curl.exe -4 --ssl-revoke-best-effort --cacert $ca --retry 10 --retry-all-errors --fail https://localhost/health
-```
-
-Expect healthy JSON after migration, HTML on a refreshed SPA route, 401 for anonymous `/api/products`, and 404 for an unknown API route. With configured providers, repeat the manual workflows above, then verify masked profile fields and KYC downloads after recreating containers. Stop with `docker @demo down` to keep volumes. Never use `down -v` on data you need.
-
-### Ubuntu EC2 (Bash)
-
-Use an Ubuntu host with Docker Engine, Compose v2 or newer, encrypted storage and a direct DNS record (a free DuckDNS subdomain works). Update DNS if the public address changes. Allow inbound TCP 80 and 443, restrict SSH to your IP and keep 5432 and 8080 private. Allow outbound HTTPS and SMTP. Transfer tracked sources only. Create `.env.aws` privately with mode 600, set `SITE_HOST` to the bare hostname and `BIND_IP=0.0.0.0`. Register that hostname with Turnstile. Keep `deploy/init-demo.sql` readable by the PostgreSQL container.
-
-```bash
-project=wealthflow-demo
-demo_compose() { docker compose -p "$project" --env-file .env.aws -f compose.aws.yaml "$@"; }
-demo_compose config --quiet
-demo_compose build --pull backend
-demo_compose build --pull frontend
-demo_compose up -d --wait
-demo_compose ps
-```
-
-Check `https://<hostname>/health` after DNS, certificate issuance and database initialization complete. Verify the reviewer workflows before sharing the URL. The application runs all migrations as the owner of `wealthflow_demo`. PostgreSQL 18 mounts its parent directory at `/var/lib/postgresql`. Keep the runtime patch in the backend Dockerfile current.
-
-### Backup and recovery (Ubuntu)
-
-Use the Bash function above. Run in a dedicated shell with an encrypted backup location outside the checkout. Stop writes before capturing a matched database, KYC and Data Protection backup. Keep the deployment settings separately in a password manager. Protect the key archive like a secret and copy the backup set to encrypted storage off the instance.
-
-```bash
-set -eu
-umask 077
-backup=$(mktemp -d "$HOME/wealthflow-backup.XXXXXXXX")
-demo_compose stop frontend backend
-demo_compose exec -T postgres pg_dump -U wealthflow_app -d wealthflow_demo -Fc --no-owner --no-privileges > "$backup/demo.dump"
-demo_compose run --rm -T --no-deps --entrypoint tar backend -C /var/lib/wealthflow -czf - kyc/files keys/ring > "$backup/files.tar.gz"
-(cd "$backup" && sha256sum demo.dump files.tar.gz > SHA256SUMS)
-demo_compose up -d --wait
-```
-
-For recovery use a fresh host or an unused project with fresh volumes and the same code and private settings. Release the old stack's network first with `demo_compose down` if restoring on the same host. Keep its volumes. Set `backup` to the directory containing the matched set. Restore before starting the API. Caddy can issue fresh certificates on a new host.
-
-```bash
-set -eu
-project=wealthflow-recovery
-(cd "$backup" && sha256sum -c SHA256SUMS)
-demo_compose build
-demo_compose up -d --wait postgres
-demo_compose exec -T postgres pg_restore -U wealthflow_app -d wealthflow_demo --exit-on-error --single-transaction --no-owner --no-privileges < "$backup/demo.dump"
-demo_compose run --rm -T --no-deps --entrypoint tar backend -C /var/lib/wealthflow -xzf - < "$backup/files.tar.gz"
-demo_compose up -d --wait
-```
-
-If a step fails, preserve the original volumes and backup. Investigate before retrying into another fresh project. Verify health, account access, masked profile fields, document downloads and ticket history. Keep using the recovered project name for subsequent operations.

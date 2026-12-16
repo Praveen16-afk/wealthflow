@@ -1,0 +1,15 @@
+**
+!WealthFlow.API.csproj
+!Program.cs
+!appsettings.json
+!Common/
+!Configuration/
+!Data/
+!Middleware/
+!Migrations/
+!Modules/
+**/.env*
+**/secrets.json
+**/*.key
+**/*.pfx
+**/*.pem

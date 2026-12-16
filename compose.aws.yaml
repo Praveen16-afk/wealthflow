@@ -1,0 +1,98 @@
+name: wealthflow-demo
+
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_DB: wealthflow_demo
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
+      APP_DB_PASSWORD: "${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./deploy/init-demo.sql:/docker-entrypoint-initdb.d/init-demo.sql:ro
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U wealthflow_app -d wealthflow_demo"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  backend:
+    build: ./backend/WealthFlow.API
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [web, database]
+    volumes:
+      - kyc_data:/var/lib/wealthflow/kyc
+      - protection_keys:/var/lib/wealthflow/keys
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTPS_PORT: "443"
+      AllowedHosts: "${SITE_HOST:?Set SITE_HOST}"
+      ReverseProxy__KnownProxy: "172.30.245.2"
+      Storage__Local__RootPath: /var/lib/wealthflow/kyc/files
+      DataProtection__KeysPath: /var/lib/wealthflow/keys/ring
+      ConnectionStrings__DefaultConnection: "Host=postgres;Database=wealthflow_demo;Username=wealthflow_app;Password=${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}"
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET}"
+      Otp__HashingSecret: "${OTP_HASHING_SECRET:?Set OTP_HASHING_SECRET}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}"
+      SUPPORT_AGENT_PASSWORD: "${SUPPORT_AGENT_PASSWORD:?Set SUPPORT_AGENT_PASSWORD}"
+      Email__Host: "${SMTP_HOST:?Set SMTP_HOST}"
+      Email__Port: "${SMTP_PORT:?Set SMTP_PORT}"
+      Email__Username: "${SMTP_USERNAME:?Set SMTP_USERNAME}"
+      Email__Password: "${SMTP_PASSWORD:?Set SMTP_PASSWORD}"
+      Email__SenderEmail: "${SMTP_SENDER_EMAIL:?Set SMTP_SENDER_EMAIL}"
+      Email__SignInUrl: "https://${SITE_HOST}/login"
+      Turnstile__ExpectedHostname: "${SITE_HOST}"
+      Turnstile__SecretKey: "${TURNSTILE_SECRET_KEY:?Set TURNSTILE_SECRET_KEY}"
+      Gemini__ApiKey: "${GEMINI_API_KEY:-}"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_TURNSTILE_SITE_KEY: "${TURNSTILE_SITE_KEY:?Set TURNSTILE_SITE_KEY}"
+    restart: unless-stopped
+    logging: *logging
+    depends_on: [backend]
+    environment:
+      SITE_HOST: "${SITE_HOST}"
+    ports:
+      - "${BIND_IP:-127.0.0.1}:80:80"
+      - "${BIND_IP:-127.0.0.1}:443:443"
+    networks:
+      web:
+        ipv4_address: 172.30.245.2
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
+networks:
+  web:
+    ipam:
+      config:
+        - subnet: 172.30.245.0/28
+          ip_range: 172.30.245.8/29
+  database:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.245.16/28
+
+volumes:
+  postgres_data:
+  kyc_data:
+  protection_keys:
+  caddy_data:
+  caddy_config:

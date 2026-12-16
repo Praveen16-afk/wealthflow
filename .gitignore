@@ -1,0 +1,104 @@
+# .NET
+**/bin/
+**/obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.vcxproj.filters
+*.vsconfig
+.vs/
+
+# Build results
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+
+# User-specific files
+*.rsuser
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# NuGet
+*.nupkg
+packages/
+*.nuget.props
+*.nuget.targets
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Environment files
+.env
+.env.local
+.env.*.local
+.env.aws*
+!.env.aws.example
+*.pem
+*.pfx
+*.key
+*.dump
+*.tar.gz
+/backups/
+appsettings.Development.json
+appsettings.*.Development.json
+
+# Database
+*.db
+*.sqlite
+*.mdf
+*.ldf
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local file storage
+storage/
+backend/storage/
+
+# Test results
+TestResults/
+*.trx
+*.coverage
+coverage/
+
+# Docker
+.docker/
+docker-compose.override.yml
+
+# Publish
+publish/
+*.pubxml
+
+# Azure
+*.publishsettings
+azure*.json
+
+# TypeScript
+*.tsbuildinfo
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+frontend/.env.*.local
+/.review-artifacts/

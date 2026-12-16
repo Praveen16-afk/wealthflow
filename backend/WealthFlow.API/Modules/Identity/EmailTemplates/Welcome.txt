@@ -1,0 +1,14 @@
+Welcome to WealthFlow
+
+Your email address is verified and your WealthFlow customer account is ready.
+
+Once you sign in, you can complete your profile, explore banking products, begin an application, and track its status.
+
+Sign in to WealthFlow:
+{{sign_in_url}}
+
+If you didn’t create this account, you can ignore this email. WealthFlow will never ask you to share your password or verification code by email.
+
+The WealthFlow team
+
+Automated message. For help, open a ticket from the WealthFlow portal.

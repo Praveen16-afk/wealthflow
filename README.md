@@ -10,16 +10,18 @@
   <img alt="GitHub Actions" src="https://img.shields.io/badge/GitHub-Actions-1F5B97?style=for-the-badge&logo=githubactions&logoColor=white">
 </p>
 
-# 🏦 WealthFlow — Secure Banking Onboarding & AI-Powered Support Platform
+# 🏦 WealthFlow — Secure Banking Onboarding & AI-Powered Support Platform (Incedo Banking Application)
 
 Follow a banking application from email verification to a review decision, then explore how a support agent investigates a customer question.
 
-**[Live Demo](https://wealthflow-banking.duckdns.org)** · **Demo Video** (link pending) · **AWS Deployment Guide** (coming soon)
+<p align="center">
+  <strong><a href="https://wealthflow-banking.duckdns.org">Live Demo</a></strong> · <strong><a href="https://drive.google.com/file/d/1Lels-Tr98Evc0jBXeAGRuOKLWeVRj-ZE/view?usp=sharing">Demo Video</a></strong>
+</p>
 
-> [!IMPORTANT]
-> Use a test inbox, fictitious profile details and sample documents. Keep real identity numbers, account information and credentials out of tickets.
 
 ## 🧠 Project Overview
+
+WealthFlow was developed as part of a Incedo provided problem statement 3 focused on secure digital banking onboarding and AI-powered customer support.
 
 A customer who has submitted identity documents wants to know what happens next. The reviewer needs to see which documents are still pending, and a support agent needs enough context to explain the delay. WealthFlow connects those workflows through a shared application history, document review records and support conversations.
 
@@ -126,6 +128,15 @@ wealthflow/
 ## ⚙️ Local Development Setup
 
 Use Git, the .NET 10 SDK, Node.js 22.12+ with npm, and Docker with Compose v2 or newer. The commands below use PowerShell 7.2+. Docker runs PostgreSQL, while the API and Vite run on the host.
+
+## 🔑 Administrators Access
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | `admin@wealthflow.example` | Admin@Wealthflow2026 |
+| Support Agent | `supportagent@wealthflow.example` | SupportAgent@Wealthflow2026 |
+
+Customers can register directly through the application.
 
 ### 1. Clone and start PostgreSQL
 
@@ -234,6 +245,4 @@ Named volumes persist PostgreSQL 18 data, KYC files, the Data Protection key rin
 **Praveen Kumar R M**
 
 [![GitHub profile](https://img.shields.io/badge/GitHub-Praveen16--afk-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Praveen16-afk)
-![LinkedIn link pending](https://img.shields.io/badge/LinkedIn-Link%20pending-0A66C2?style=for-the-badge)
-![Portfolio link pending](https://img.shields.io/badge/Portfolio-Link%20pending-0F766E?style=for-the-badge)
 

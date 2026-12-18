@@ -245,6 +245,4 @@ Named volumes persist PostgreSQL 18 data, KYC files, the Data Protection key rin
 **Praveen Kumar R M**
 
 [![GitHub profile](https://img.shields.io/badge/GitHub-Praveen16--afk-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Praveen16-afk)
-![LinkedIn link pending](https://img.shields.io/badge/LinkedIn-Link%20pending-0A66C2?style=for-the-badge)
-![Portfolio link pending](https://img.shields.io/badge/Portfolio-Link%20pending-0F766E?style=for-the-badge)
 
